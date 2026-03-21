@@ -470,6 +470,11 @@ export async function runCronIsolatedAgentTurn(params: {
   let runResult: Awaited<ReturnType<typeof runEmbeddedPiAgent>> | undefined;
   let fallbackProvider = liveSelection.provider;
   let fallbackModel = liveSelection.model;
+  // Snapshot the originally configured provider/model before the retry loop
+  // so isFromFallback compares against the true primary, not a value already
+  // rewritten to the fallback by a prior runPrompt() call.
+  const configuredProvider = liveSelection.provider;
+  const configuredModel = liveSelection.model;
   const runStartedAt = Date.now();
   let runEndedAt = runStartedAt;
   try {
@@ -722,8 +727,10 @@ export async function runCronIsolatedAgentTurn(params: {
       resolvePositiveContextTokens(cronSession.sessionEntry.contextTokens) ??
       DEFAULT_CONTEXT_TOKENS;
 
-    // Model is from fallback if the successfully-used provider/model differs from the primary.
-    const isFromFallback = providerUsed !== provider || modelUsed !== model;
+    // Model is from fallback if the successfully-used provider/model differs
+    // from the originally configured primary (not the mutable `provider`/`model`
+    // which runPrompt() may have already rewritten to the fallback).
+    const isFromFallback = providerUsed !== configuredProvider || modelUsed !== configuredModel;
     setSessionRuntimeModel(cronSession.sessionEntry, {
       provider: providerUsed,
       model: modelUsed,
