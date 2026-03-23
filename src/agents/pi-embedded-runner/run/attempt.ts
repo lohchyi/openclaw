@@ -1970,23 +1970,6 @@ export async function runEmbeddedAttempt(
           },
         },
         {
-          // Clear embedded run BEFORE flushing pending tool results so that
-          // waitForEmbeddedPiRunEnd resolves promptly. The flush can take up to 30s
-          // (idle-wait timeout in wait-for-idle-before-flush.ts), but several callers
-          // only wait 15s (session-reset-service.ts, commands-compact.ts). Clearing
-          // first ensures the run is marked ended within the waiter timeout budget.
-          //
-          // This is safe because runCleanupSteps executes each step in an isolated
-          // try/catch — if this step throws (e.g. queueHandle is somehow invalid),
-          // the flush and remaining teardown still proceed.
-          label: "active embedded run clear",
-          run: () => {
-            if (queueHandle) {
-              clearActiveEmbeddedRun(params.sessionId, queueHandle, params.sessionKey);
-            }
-          },
-        },
-        {
           label: "pending tool result flush",
           run: () =>
             flushPendingToolResultsAfterIdle({
