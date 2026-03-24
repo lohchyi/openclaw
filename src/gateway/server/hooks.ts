@@ -7,7 +7,11 @@ import type { CronJob } from "../../cron/types.js";
 import { requestHeartbeatNow } from "../../infra/heartbeat-wake.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import type { createSubsystemLogger } from "../../logging/subsystem.js";
-import { type HookAgentDispatchPayload, type HooksConfigResolved } from "../hooks.js";
+import {
+  normalizeHookDispatchSessionKey,
+  type HookAgentDispatchPayload,
+  type HooksConfigResolved,
+} from "../hooks.js";
 import { createHooksRequestHandler, type HookClientIpConfig } from "../server-http.js";
 
 type SubsystemLogger = ReturnType<typeof createSubsystemLogger>;
@@ -38,8 +42,30 @@ export function createGatewayHooksRequestHandler(params: {
   };
 
   const dispatchAgentHook = (value: HookAgentDispatchPayload) => {
-    const sessionKey = value.sessionKey;
     const mainSessionKey = resolveMainSessionKeyFromConfig();
+    const rawTarget = value.sessionTarget ?? "isolated";
+
+    // "current" has no meaning for hooks (no active conversation context) — treat as "isolated".
+    const resolvedTarget = rawTarget === "current" ? "isolated" : rawTarget;
+    if (rawTarget === "current") {
+      logHooks.info(
+        `hook "${value.name}": sessionTarget "current" has no effect in hook context — using "isolated"`,
+      );
+    }
+
+    // Resolve sessionKey based on sessionTarget:
+    // "main" → use canonical main session key (runs in main session via cron runner)
+    // "session:<id>" → use the explicit session id (validated against policy in server-http.ts)
+    // "isolated" / default → use mapping sessionKey or generate unique key
+    const sessionKey =
+      resolvedTarget === "main"
+        ? mainSessionKey
+        : normalizeHookDispatchSessionKey({
+            sessionKey: resolvedTarget.startsWith("session:")
+              ? resolvedTarget.slice("session:".length)
+              : value.sessionKey,
+            targetAgentId: value.agentId,
+          });
     const jobId = randomUUID();
     const now = Date.now();
     const delivery = value.deliver
@@ -57,7 +83,7 @@ export function createGatewayHooksRequestHandler(params: {
       createdAtMs: now,
       updatedAtMs: now,
       schedule: { kind: "at", at: new Date(now).toISOString() },
-      sessionTarget: "isolated",
+      sessionTarget: resolvedTarget,
       wakeMode: value.wakeMode,
       payload: {
         kind: "agentTurn",
