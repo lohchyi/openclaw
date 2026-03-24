@@ -4,7 +4,7 @@ import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { isProxyReasoningUnsupportedModelHint } from "../../plugin-sdk/provider-model-shared.js";
 import { resolveProviderRequestPolicyConfig } from "../provider-request-config.js";
 import { applyAnthropicEphemeralCacheControlMarkers } from "./anthropic-cache-control-payload.js";
-import { isOpenRouterAnthropicModelRef } from "./anthropic-family-cache-semantics.js";
+import { isDeepInfraAnthropicModelRef, isOpenRouterAnthropicModelRef } from "./anthropic-family-cache-semantics.js";
 import { streamWithPayloadPatch } from "./stream-payload-utils.js";
 const KILOCODE_FEATURE_HEADER = "X-KILOCODE-FEATURE";
 const KILOCODE_FEATURE_DEFAULT = "openclaw";
@@ -55,13 +55,16 @@ function normalizeProxyReasoningPayload(payload: unknown, thinkingLevel?: ThinkL
   }
 }
 
-export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
+export function createSystemCacheWrapper(
+  baseStreamFn: StreamFn | undefined,
+  isEligible: (provider: string, modelId: string) => boolean,
+): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   return (model, context, options) => {
     if (
       typeof model.provider !== "string" ||
       typeof model.id !== "string" ||
-      !isOpenRouterAnthropicModelRef(model.provider, model.id)
+      !isEligible(model.provider, model.id)
     ) {
       return underlying(model, context, options);
     }
@@ -70,6 +73,14 @@ export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | unde
       applyAnthropicEphemeralCacheControlMarkers(payloadObj);
     });
   };
+}
+
+export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
+  return createSystemCacheWrapper(baseStreamFn, isOpenRouterAnthropicModelRef);
+}
+
+export function createDeepInfraSystemCacheWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
+  return createSystemCacheWrapper(baseStreamFn, isDeepInfraAnthropicModelRef);
 }
 
 export function createOpenRouterWrapper(
@@ -104,6 +115,23 @@ export function createOpenRouterWrapper(
 
 export function isProxyReasoningUnsupported(modelId: string): boolean {
   return isProxyReasoningUnsupportedModelHint(modelId);
+}
+
+export function createDeepInfraWrapper(
+  baseStreamFn: StreamFn | undefined,
+  thinkingLevel?: ThinkLevel,
+): StreamFn {
+  const underlying = baseStreamFn ?? streamSimple;
+  return (model, context, options) => {
+    const onPayload = options?.onPayload;
+    return underlying(model, context, {
+      ...options,
+      onPayload: (payload) => {
+        normalizeProxyReasoningPayload(payload, thinkingLevel);
+        return onPayload?.(payload, model);
+      },
+    });
+  };
 }
 
 export function createKilocodeWrapper(
