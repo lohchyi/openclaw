@@ -24362,6 +24362,20 @@
       "hasChildren": false
     },
     {
+      "path": "channels.msteams.authType",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "secret",
+        "federated"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "channels.msteams.blockStreaming",
       "kind": "channel",
       "type": "boolean",
@@ -24423,6 +24437,26 @@
     },
     {
       "path": "channels.msteams.capabilities.*",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.msteams.certificatePath",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.msteams.certificateThumbprint",
       "kind": "channel",
       "type": "string",
       "required": false,
@@ -24687,6 +24721,16 @@
       "path": "channels.msteams.historyLimit",
       "kind": "channel",
       "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.msteams.managedIdentityClientId",
+      "kind": "channel",
+      "type": "string",
       "required": false,
       "deprecated": false,
       "sensitive": false,
@@ -25235,6 +25279,16 @@
       "path": "channels.msteams.textChunkLimit",
       "kind": "channel",
       "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.msteams.useManagedIdentity",
+      "kind": "channel",
+      "type": "boolean",
       "required": false,
       "deprecated": false,
       "sensitive": false,
