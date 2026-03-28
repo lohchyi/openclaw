@@ -28,6 +28,7 @@ Docs: https://docs.openclaw.ai
 - Sessions/model switching: keep `/model` changes queued behind busy runs instead of interrupting the active turn, and retarget queued followups so later work picks up the new model as soon as the current turn finishes.
 - Plugins/bundled runtimes: restore externalized bundled plugin runtime dependency staging across packed installs, Docker builds, and local runtime staging so bundled plugins keep their declared runtime deps after the 2026.3.31 externalization change. (#58782)
 - LINE/runtime: resolve the packaged runtime contract from the built `dist/plugins/runtime` layout so LINE channels start correctly again after global npm installs on `2026.3.31`. (#58799) Thanks @vincentkoc.
+- Gateway/secrets: degrade startup by disabling only channels with missing startup-only secret refs, while unexpected secret policy or probe failures still keep the existing fatal startup error path.
 
 ## 2026.3.31
 
