@@ -246,7 +246,11 @@ export async function monitorTelegramProvider(opts: MonitorTelegramOpts = {}) {
       telegramTransport,
       createTelegramTransport: createTelegramTransportForPolling,
       apiBase: resolveTelegramApiBase(account.config.apiRoot?.trim() || undefined),
+<<<<<<< HEAD
       proxyUrl: account.config.proxy?.trim() || undefined,
+||||||| parent of 71e83ce262 (feat(telegram): add heartbeat supervisor for silent network outage detection)
+=======
+>>>>>>> 71e83ce262 (feat(telegram): add heartbeat supervisor for silent network outage detection)
     });
     await pollingSession.runUntilAbort();
   } finally {
