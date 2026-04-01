@@ -433,7 +433,7 @@
           "exportName": "OpenClawPluginApi",
           "kind": "type",
           "source": {
-            "line": 1794,
+            "line": 1799,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4037,7 +4037,7 @@
           "exportName": "buildChannelOutboundSessionRoute",
           "kind": "function",
           "source": {
-            "line": 193,
+            "line": 197,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -4082,7 +4082,7 @@
           "exportName": "createChannelPluginBase",
           "kind": "function",
           "source": {
-            "line": 558,
+            "line": 562,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -4091,7 +4091,7 @@
           "exportName": "createChatChannelPlugin",
           "kind": "function",
           "source": {
-            "line": 531,
+            "line": 535,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -4118,7 +4118,7 @@
           "exportName": "defineChannelPluginEntry",
           "kind": "function",
           "source": {
-            "line": 291,
+            "line": 295,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -4136,7 +4136,7 @@
           "exportName": "defineSetupPluginEntry",
           "kind": "function",
           "source": {
-            "line": 334,
+            "line": 338,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -4361,7 +4361,7 @@
           "exportName": "stripChannelTargetPrefix",
           "kind": "function",
           "source": {
-            "line": 173,
+            "line": 177,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -4370,7 +4370,7 @@
           "exportName": "stripTargetKindPrefix",
           "kind": "function",
           "source": {
-            "line": 185,
+            "line": 189,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -4451,7 +4451,7 @@
           "exportName": "ChannelOutboundSessionRouteParams",
           "kind": "type",
           "source": {
-            "line": 168,
+            "line": 172,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -4505,7 +4505,7 @@
           "exportName": "OpenClawPluginApi",
           "kind": "type",
           "source": {
-            "line": 1794,
+            "line": 1799,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4587,6 +4587,15 @@
           "kind": "type",
           "source": {
             "line": 71,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type PluginResetSessionResult = PluginResetSessionResult;",
+          "exportName": "PluginResetSessionResult",
+          "kind": "type",
+          "source": {
+            "line": 1794,
             "path": "src/plugins/types.ts"
           }
         },
@@ -5101,7 +5110,7 @@
           "exportName": "OpenClawPluginApi",
           "kind": "type",
           "source": {
-            "line": 1794,
+            "line": 1799,
             "path": "src/plugins/types.ts"
           }
         },
