@@ -59,6 +59,7 @@ function installGoogleFetchMock(params?: {
 describe("Google image-generation provider", () => {
   afterEach(() => {
     postJsonRequestSpy.mockClear();
+    // Keep the real passthrough implementation installed by the module mock.
     vi.restoreAllMocks();
   });
 

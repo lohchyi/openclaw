@@ -15,6 +15,7 @@ vi.mock("../infra/net/fetch-guard.js", async (importOriginal) => {
 import {
   fetchWithTimeoutGuarded,
   postJsonRequest,
+  postTranscriptionRequest,
   readErrorResponse,
   resolveProviderHttpRequestConfig,
 } from "./shared.js";
@@ -207,6 +208,33 @@ describe("postJsonRequest", () => {
       url: "https://example.com",
       headers: new Headers(),
       body: { ok: true },
+      timeoutMs: 5000,
+      fetchFn: fetch,
+      pinDns: false,
+    });
+
+    expect(fetchWithSsrFGuardMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://example.com",
+        pinDns: false,
+        timeoutMs: 5000,
+      }),
+    );
+  });
+});
+
+describe("postTranscriptionRequest", () => {
+  it("forwards explicit pinDns overrides to the SSRF guard", async () => {
+    fetchWithSsrFGuardMock.mockResolvedValue({
+      response: new Response(null, { status: 200 }),
+      finalUrl: "https://example.com",
+      release: async () => {},
+    });
+
+    await postTranscriptionRequest({
+      url: "https://example.com",
+      headers: new Headers(),
+      body: "audio-body",
       timeoutMs: 5000,
       fetchFn: fetch,
       pinDns: false,
