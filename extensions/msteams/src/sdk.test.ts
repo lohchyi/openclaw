@@ -5,7 +5,6 @@ import {
   createMSTeamsAdapter,
   createMSTeamsApp,
   type MSTeamsTeamsSdk,
-  createMSTeamsApp,
 } from "./sdk.js";
 import type {
   MSTeamsCredentials,
@@ -113,6 +112,7 @@ describe("createMSTeamsApp", () => {
     const { Client } = await import("@microsoft/teams.api");
     const sdk: MSTeamsTeamsSdk = { App, Client };
     const creds: MSTeamsCredentials = {
+      type: "secret",
       appId: "test-app-id",
       appPassword: "test-secret",
       tenantId: "test-tenant",
