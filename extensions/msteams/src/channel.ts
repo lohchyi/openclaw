@@ -125,7 +125,8 @@ function describeMSTeamsMessageTool({
     // "react" is omitted: setReaction/unsetReaction require Delegated permissions,
     // but the bot authenticates with Application credentials (client_credentials flow).
     // Re-enable "react" here once delegated-auth support is available.
-    actions: enabled ? (["poll"] satisfies ChannelMessageActionName[]) : [],
+    // "reactions" (list) is read-only (GET) and works with Application auth.
+    actions: enabled ? (["poll", "reactions"] satisfies ChannelMessageActionName[]) : [],
     capabilities: enabled ? ["cards"] : [],
     schema: enabled
       ? {
@@ -429,6 +430,45 @@ export const msteamsPlugin: ChannelPlugin<ResolvedMSTeamsAccount> = {
             },
           ],
           details: { ok: true, channel: "msteams", messageId: result.messageId },
+        };
+      }
+      // "reactions" is read-only (GET) and works with Application auth.
+      if (ctx.action === "reactions") {
+        const to =
+          typeof ctx.params.to === "string"
+            ? ctx.params.to.trim()
+            : typeof ctx.params.target === "string"
+              ? ctx.params.target.trim()
+              : "";
+        const messageId =
+          typeof ctx.params.messageId === "string" ? ctx.params.messageId.trim() : "";
+        if (!to || !messageId) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text" as const,
+                text: "Reactions requires a target (to) and messageId.",
+              },
+            ],
+            details: { error: "Reactions requires a target (to) and messageId." },
+          };
+        }
+        const { listReactionsMSTeams } = await loadMSTeamsChannelRuntime();
+        const result = await listReactionsMSTeams({ cfg: ctx.cfg, to, messageId });
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({
+                ok: true,
+                channel: "msteams",
+                action: "reactions",
+                ...result,
+              }),
+            },
+          ],
+          details: { ok: true, channel: "msteams", action: "reactions" },
         };
       }
       if (ctx.action === "react") {
