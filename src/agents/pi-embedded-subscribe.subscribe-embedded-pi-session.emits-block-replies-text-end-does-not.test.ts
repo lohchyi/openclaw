@@ -15,7 +15,9 @@ describe("subscribeEmbeddedPiSession", () => {
     emitAssistantTextEnd({ emit });
     await Promise.resolve();
 
-    expect(onBlockReply).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(onBlockReply).toHaveBeenCalledTimes(1);
+    });
     const payload = onBlockReply.mock.calls[0][0];
     expect(payload.text).toBe("Hello block");
     expect(subscription.assistantTexts).toEqual(["Hello block"]);
