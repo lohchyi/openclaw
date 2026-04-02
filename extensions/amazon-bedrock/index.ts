@@ -68,6 +68,15 @@ export default definePluginEntry({
       label: "Amazon Bedrock",
       docsPath: "/providers/models",
       auth: [],
+      buildReplayPolicy: ({ modelId }) => {
+        // Non-Claude Bedrock models (e.g. Amazon Nova) require conversations
+        // to start with a user message.  Claude tolerates an assistant-first
+        // history, so only enable the ordering fix for non-Claude models.
+        if (modelId && !isAnthropicBedrockModel(modelId)) {
+          return { applyAssistantFirstOrderingFix: true };
+        }
+        return null;
+      },
       catalog: {
         order: "simple",
         run: async (ctx) => {
