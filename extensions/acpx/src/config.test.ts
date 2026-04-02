@@ -269,6 +269,28 @@ describe("acpx plugin config parsing", () => {
     ).toThrow("strictWindowsCmdWrapper must be a boolean");
   });
 
+  it("accepts nonInteractivePermissions=allow", () => {
+    const resolved = resolveAcpxPluginConfig({
+      rawConfig: {
+        nonInteractivePermissions: "allow",
+      },
+      workspaceDir: "/tmp/workspace",
+    });
+
+    expect(resolved.nonInteractivePermissions).toBe("allow");
+  });
+
+  it("rejects unknown nonInteractivePermissions values", () => {
+    expect(() =>
+      resolveAcpxPluginConfig({
+        rawConfig: {
+          nonInteractivePermissions: "ignore",
+        },
+        workspaceDir: "/tmp/workspace",
+      }),
+    ).toThrow("nonInteractivePermissions must be one of: deny, fail, allow");
+  });
+
   it("keeps the runtime json schema in sync with the manifest config schema", () => {
     const manifest = JSON.parse(
       fs.readFileSync(new URL("../openclaw.plugin.json", import.meta.url), "utf8"),
