@@ -10,6 +10,7 @@ export {
   redactCdpUrl,
   resolveBrowserConfig,
   resolveBrowserControlAuth,
+  resolveBrowserSsrFPolicy,
   resolveProfile,
 } from "../../extensions/browser/browser-config.js";
 export type {
