@@ -400,9 +400,12 @@ export function loadExecApprovals(): ExecApprovalsFile {
     const normalized = normalizeExecApprovals(parsed);
     // Preserve loaded defaults to avoid losing allow-always allowlist entries
     // when normalizeExecApprovals drops undefined fields.
+    // Only use parsed.defaults when it has actual content; empty {} should
+    // fall through to normalized defaults (which contain correct fallback values).
+    const hasExplicitDefaults = parsed.defaults && Object.keys(parsed.defaults).length > 0;
     return {
       ...normalized,
-      defaults: parsed.defaults ?? normalized.defaults,
+      defaults: hasExplicitDefaults ? parsed.defaults : normalized.defaults,
     };
   } catch {
     return normalizeExecApprovals({ version: 1, agents: {} });
@@ -427,11 +430,12 @@ export function ensureExecApprovals(): ExecApprovalsFile {
   const token = next.socket?.token?.trim();
   // Preserve loaded defaults to avoid losing allow-always allowlist entries
   // when normalizeExecApprovals drops undefined fields.
-  // Note: loadExecApprovals() always returns a defaults object, so we always
-  // use loaded.defaults rather than next.defaults (which has explicit undefined values).
+  // Only use loaded.defaults when it has actual content; empty {} should
+  // fall through to next.defaults (which contain correct fallback values).
+  const hasExplicitLoadedDefaults = loaded.defaults && Object.keys(loaded.defaults).length > 0;
   const updated: ExecApprovalsFile = {
     ...next,
-    defaults: loaded.defaults,
+    defaults: hasExplicitLoadedDefaults ? loaded.defaults : next.defaults,
     socket: {
       path: socketPath && socketPath.length > 0 ? socketPath : resolveExecApprovalsSocketPath(),
       token: token && token.length > 0 ? token : generateToken(),
@@ -597,9 +601,11 @@ export function resolveExecApprovalsFromFile(params: {
   const file = normalizeExecApprovals(params.file);
   // Preserve original defaults to avoid losing allow-always allowlist entries
   // when normalizeExecApprovals drops undefined fields.
-  // Note: params.file.defaults takes precedence because normalizeExecApprovals
-  // always produces a defaults object (with undefined values for unset fields).
-  const defaults = params.file.defaults ?? file.defaults ?? {};
+  // Only use params.file.defaults when it has actual content; empty {} should
+  // fall through to file.defaults (which contain correct fallback values).
+  const hasExplicitFileDefaults =
+    params.file.defaults && Object.keys(params.file.defaults).length > 0;
+  const defaults = hasExplicitFileDefaults ? params.file.defaults : (file.defaults ?? {});
   const agentKey = params.agentId ?? DEFAULT_AGENT_ID;
   const agent = file.agents?.[agentKey] ?? {};
   const wildcard = file.agents?.["*"] ?? {};
@@ -655,7 +661,7 @@ export function resolveExecApprovalsFromFile(params: {
   // allow-always allowlist entries from being lost on subsequent saves.
   const fileWithDefaults = {
     ...file,
-    defaults: params.file.defaults ?? file.defaults,
+    defaults: hasExplicitFileDefaults ? params.file.defaults : file.defaults,
   };
   return {
     path: params.path ?? resolveExecApprovalsPath(),
