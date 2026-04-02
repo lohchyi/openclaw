@@ -14,6 +14,7 @@ import {
   resolveMarkdownTableMode,
   resolveSendableOutboundReplyParts,
   resolveTextChunkLimit,
+  resolveToolDeliveryPayload,
   shouldLogVerbose,
   toLocationContext,
   type getChildLogger,
@@ -255,11 +256,20 @@ export async function dispatchWhatsAppBufferedReply(params: {
         }
       },
       deliver: async (payload: ReplyPayload, info: { kind: ReplyLifecycleKind }) => {
-        if (info.kind !== "final") {
+        const deliveredPayload =
+          info.kind === "final"
+            ? payload
+            : info.kind === "tool"
+              ? resolveToolDeliveryPayload(payload, {
+                  allowText: false,
+                  allowExecApproval: false,
+                })
+              : null;
+        if (!deliveredPayload) {
           return;
         }
         await params.deliverReply({
-          replyResult: payload,
+          replyResult: deliveredPayload,
           msg: params.msg,
           mediaLocalRoots,
           maxMediaBytes: params.maxMediaBytes,
@@ -271,18 +281,22 @@ export async function dispatchWhatsAppBufferedReply(params: {
           tableMode,
         });
         didSendReply = true;
-        const shouldLog = payload.text ? true : undefined;
-        params.rememberSentText(payload.text, {
-          combinedBody: params.context.Body as string | undefined,
-          combinedBodySessionKey: params.route.sessionKey,
-          logVerboseMessage: shouldLog,
-        });
+        if (info.kind === "final") {
+          const shouldLog = deliveredPayload.text ? true : undefined;
+          params.rememberSentText(deliveredPayload.text, {
+            combinedBody: params.context.Body as string | undefined,
+            combinedBodySessionKey: params.route.sessionKey,
+            logVerboseMessage: shouldLog,
+          });
+        }
         const fromDisplay =
           params.msg.chatType === "group" ? params.conversationId : (params.msg.from ?? "unknown");
-        const reply = resolveSendableOutboundReplyParts(payload);
+        const reply = resolveSendableOutboundReplyParts(deliveredPayload);
         if (shouldLogVerbose()) {
-          const preview = payload.text != null ? reply.text : "<media>";
-          logVerbose(`Reply body: ${preview}${reply.hasMedia ? " (media)" : ""} -> ${fromDisplay}`);
+          const preview = deliveredPayload.text != null ? reply.text : "<media>";
+          logVerbose(
+            `Reply body: ${preview}${reply.hasMedia ? " (media)" : ""} -> ${fromDisplay}`,
+          );
         }
       },
       onReplyStart: params.msg.sendComposing,
