@@ -312,9 +312,15 @@ export function createEventHandlers(context: EventHandlerContext) {
     if (evt.state === "error") {
       forgetLocalBtwRunId?.(evt.runId);
       const wasActiveRun = state.activeChatRunId === evt.runId;
-      chatLog.addSystem(`run error: ${evt.errorMessage ?? "unknown"}`);
-      terminateRun({ runId: evt.runId, wasActiveRun, status: "error" });
-      maybeRefreshHistoryForRun(evt.runId);
+      if (wasActiveRun) {
+        chatLog.addSystem(
+          `run error: ${evt.errorMessage ?? "unknown"} (waiting for fallback if configured)`,
+        );
+      } else {
+        chatLog.addSystem(`run error: ${evt.errorMessage ?? "unknown"}`);
+        terminateRun({ runId: evt.runId, wasActiveRun, status: "error" });
+        maybeRefreshHistoryForRun(evt.runId);
+      }
     }
     tui.requestRender();
   };
