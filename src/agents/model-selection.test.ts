@@ -1,9 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
+import { createEmptyPluginRegistry } from "../plugins/registry.js";
+import { setActivePluginRegistry } from "../plugins/runtime.js";
 import {
   buildAllowedModelSet,
   inferUniqueProviderFromConfiguredModels,
+  isCliProvider,
   parseModelRef,
   buildModelAliasIndex,
   normalizeModelSelection,
@@ -106,6 +109,41 @@ function resolveConfiguredRefForTest(cfg: Partial<OpenClawConfig>) {
 }
 
 describe("model-selection", () => {
+  describe("isCliProvider", () => {
+    it("uses runtime-registered CLI backends even when config does not declare them", () => {
+      const registry = createEmptyPluginRegistry();
+      registry.cliBackends = [
+        {
+          pluginId: "anthropic",
+          source: "bundled",
+          backend: {
+            id: "claude-cli",
+            config: { command: "claude" },
+          },
+        },
+      ];
+      setActivePluginRegistry(registry);
+
+      expect(isCliProvider("claude-cli", {} as OpenClawConfig)).toBe(true);
+    });
+
+    it("falls back to configured CLI backends when the runtime registry is empty", () => {
+      setActivePluginRegistry(createEmptyPluginRegistry());
+
+      expect(
+        isCliProvider("codex-cli", {
+          agents: {
+            defaults: {
+              cliBackends: {
+                "codex-cli": { command: "codex" },
+              },
+            },
+          },
+        } as OpenClawConfig),
+      ).toBe(true);
+    });
+  });
+
   describe("normalizeProviderId", () => {
     it("should normalize provider names", () => {
       expect(normalizeProviderId("Anthropic")).toBe("anthropic");
