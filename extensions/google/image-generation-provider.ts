@@ -178,6 +178,7 @@ export function buildGoogleImageGenerationProvider(): ImageGenerationProvider {
         timeoutMs: 60_000,
         fetchFn: fetch,
         allowPrivateNetwork,
+        pinDns: false,
         dispatcherPolicy,
       });
 

@@ -14,6 +14,7 @@ vi.mock("../infra/net/fetch-guard.js", async (importOriginal) => {
 
 import {
   fetchWithTimeoutGuarded,
+  postJsonRequest,
   readErrorResponse,
   resolveProviderHttpRequestConfig,
 } from "./shared.js";
@@ -188,6 +189,33 @@ describe("fetchWithTimeoutGuarded", () => {
     expect(fetchWithSsrFGuardMock).toHaveBeenCalledWith(
       expect.objectContaining({
         auditContext: "provider-http fal image test",
+        timeoutMs: 5000,
+      }),
+    );
+  });
+});
+
+describe("postJsonRequest", () => {
+  it("forwards explicit pinDns overrides to the SSRF guard", async () => {
+    fetchWithSsrFGuardMock.mockResolvedValue({
+      response: new Response(null, { status: 200 }),
+      finalUrl: "https://example.com",
+      release: async () => {},
+    });
+
+    await postJsonRequest({
+      url: "https://example.com",
+      headers: new Headers(),
+      body: { ok: true },
+      timeoutMs: 5000,
+      fetchFn: fetch,
+      pinDns: false,
+    });
+
+    expect(fetchWithSsrFGuardMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://example.com",
+        pinDns: false,
         timeoutMs: 5000,
       }),
     );
