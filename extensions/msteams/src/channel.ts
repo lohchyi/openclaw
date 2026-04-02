@@ -586,11 +586,14 @@ export const msteamsPlugin: ChannelPlugin<ResolvedMSTeamsAccount, ProbeMSTeamsRe
                   ? ctx.params.target.trim()
                   : (ctx.toolContext?.currentChannelId?.trim() ?? "");
             // pinnedMessageId is the pinned-message resource ID (from pin or list-pins),
-            // NOT the underlying chat message ID. Passing a messageId would 404.
+            // NOT the underlying chat message ID. Fall back to messageId for cross-channel
+            // CLI flows that use --message-id as the primary flag.
             const pinnedMessageId =
               typeof ctx.params.pinnedMessageId === "string"
                 ? ctx.params.pinnedMessageId.trim()
-                : "";
+                : typeof ctx.params.messageId === "string"
+                  ? ctx.params.messageId.trim()
+                  : "";
             if (!to || !pinnedMessageId) {
               return {
                 isError: true,
