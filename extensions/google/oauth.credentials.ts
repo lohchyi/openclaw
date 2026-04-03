@@ -99,10 +99,10 @@ export function extractGeminiCliCredentials(): { clientId: string; clientSecret:
         const bundleDir = join(geminiCliDir, "bundle");
         if (credentialFs.existsSync(bundleDir)) {
           try {
-            for (const entry of readdirSync(bundleDir)) {
-              if (entry.endsWith(".js")) {
-                const p = join(bundleDir, entry);
-                const c = readFileSync(p, "utf8");
+            for (const entry of credentialFs.readdirSync(bundleDir, { withFileTypes: true })) {
+              if (entry.isFile() && entry.name.endsWith(".js")) {
+                const p = join(bundleDir, entry.name);
+                const c = credentialFs.readFileSync(p, "utf8");
                 if (c.includes(".apps.googleusercontent.com") && c.includes("GOCSPX-")) {
                   content = c;
                   break;
@@ -126,8 +126,8 @@ export function extractGeminiCliCredentials(): { clientId: string; clientSecret:
       content.match(/OAUTH_CLIENT_SECRET\s*=\s*"([^"]+)"/) ||
       content.match(/(GOCSPX-[A-Za-z0-9_-]+)/);
 
-    const clientId = idMatch ? (idMatch[1] || idMatch[0]) : null;
-    const clientSecret = secretMatch ? (secretMatch[1] || secretMatch[0]) : null;
+    const clientId = idMatch?.[1] ?? idMatch?.[0] ?? null;
+    const clientSecret = secretMatch?.[1] ?? secretMatch?.[0] ?? null;
 
     if (clientId && clientSecret) {
       cachedGeminiCliCredentials = { clientId, clientSecret };

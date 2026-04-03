@@ -8,16 +8,6 @@ import {
   USERINFO_URL,
 } from "./oauth.shared.js";
 
-function resolvePlatform(): "WINDOWS" | "MACOS" | "PLATFORM_UNSPECIFIED" {
-  if (process.platform === "win32") {
-    return "WINDOWS";
-  }
-  if (process.platform === "darwin") {
-    return "MACOS";
-  }
-  return "PLATFORM_UNSPECIFIED";
-}
-
 async function getUserEmail(accessToken: string): Promise<string | undefined> {
   try {
     const response = await fetchWithTimeout(USERINFO_URL, {
@@ -105,6 +95,8 @@ async function discoverProject(accessToken: string): Promise<string> {
   const headers = {
     Authorization: `Bearer ${accessToken}`,
     "Content-Type": "application/json",
+    // We use a fixed User-Agent and X-Goog-Api-Client to match what gemini-cli sends,
+    // which helps avoid 400 Bad Request errors during project discovery.
     "User-Agent": "google-cloud-sdk vscode_cloudshelleditor/0.1",
     "X-Goog-Api-Client": `gl-node/${process.versions.node}`,
     "Client-Metadata": JSON.stringify(metadata),
