@@ -4,13 +4,9 @@
   "defaultMinDeltaKb": 262144,
   "lane": "unit-fast, unit-*",
   "files": {
-    "src/infra/outbound/targets.channel-resolution.test.ts": {
+    "src/infra/outbound/channel-resolution.test.ts": {
       "deltaKb": 1111491,
       "sources": ["openclaw-test-memory-trace:unit-heavy-2"]
-    },
-    "src/media/fetch.telegram-network.test.ts": {
-      "deltaKb": 1101005,
-      "sources": ["openclaw-test-memory-trace:unit-heavy-1"]
     },
     "src/cron/isolated-agent/run.skill-filter.test.ts": {
       "deltaKb": 1069548,

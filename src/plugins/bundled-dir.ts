@@ -1,8 +1,21 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveOpenClawPackageRootSync } from "../infra/openclaw-root.js";
 import { resolveUserPath } from "../utils.js";
+
+const DISABLED_BUNDLED_PLUGINS_DIR = path.join(os.tmpdir(), "openclaw-empty-bundled-plugins");
+
+function bundledPluginsDisabled(env: NodeJS.ProcessEnv): boolean {
+  const raw = env.OPENCLAW_DISABLE_BUNDLED_PLUGINS?.trim().toLowerCase();
+  return raw === "1" || raw === "true";
+}
+
+function resolveDisabledBundledPluginsDir(): string {
+  fs.mkdirSync(DISABLED_BUNDLED_PLUGINS_DIR, { recursive: true });
+  return DISABLED_BUNDLED_PLUGINS_DIR;
+}
 
 function isSourceCheckoutRoot(packageRoot: string): boolean {
   return (
@@ -38,6 +51,10 @@ function resolveBundledDirFromPackageRoot(
 }
 
 export function resolveBundledPluginsDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (bundledPluginsDisabled(env)) {
+    return resolveDisabledBundledPluginsDir();
+  }
+
   const override = env.OPENCLAW_BUNDLED_PLUGINS_DIR?.trim();
   if (override) {
     const resolvedOverride = resolveUserPath(override, env);
@@ -81,7 +98,7 @@ export function resolveBundledPluginsDir(env: NodeJS.ProcessEnv = process.env): 
     // ignore
   }
 
-  // bun --compile: ship a sibling `extensions/` next to the executable.
+  // bun --compile: ship a sibling bundled plugin tree next to the executable.
   try {
     const execDir = path.dirname(process.execPath);
     const siblingBuilt = path.join(execDir, "dist", "extensions");
@@ -96,7 +113,7 @@ export function resolveBundledPluginsDir(env: NodeJS.ProcessEnv = process.env): 
     // ignore
   }
 
-  // npm/dev: walk up from this module to find `extensions/` at the package root.
+  // npm/dev: walk up from this module to find the bundled plugin tree at the package root.
   try {
     let cursor = path.dirname(fileURLToPath(import.meta.url));
     for (let i = 0; i < 6; i += 1) {

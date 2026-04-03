@@ -6,6 +6,7 @@ import {
   getProcessTreeRecords,
   parseCompletedTestFileLines,
   sampleProcessTreeRssKb,
+  summarizeDiagnosticReports,
 } from "../test-parallel-memory.mjs";
 import {
   appendCapturedOutput,
@@ -14,6 +15,17 @@ import {
   resolveTestRunExitCode,
 } from "../test-parallel-utils.mjs";
 import { countExplicitEntryFilters, getExplicitEntryFilters } from "./vitest-args.mjs";
+
+const countUnitEntryFilters = (unit) => {
+  const explicitFilterCount = countExplicitEntryFilters(unit.args);
+  if (explicitFilterCount !== null) {
+    return explicitFilterCount;
+  }
+  if (Array.isArray(unit.includeFiles) && unit.includeFiles.length > 0) {
+    return unit.includeFiles.length;
+  }
+  return null;
+};
 
 export function resolvePnpmCommandInvocation(options = {}) {
   const npmExecPath = typeof options.npmExecPath === "string" ? options.npmExecPath.trim() : "";
@@ -253,7 +265,7 @@ export function formatPlanOutput(plan) {
     `runtime=${plan.runtimeCapabilities.runtimeProfileName} mode=${plan.runtimeCapabilities.mode} intent=${plan.runtimeCapabilities.intentProfile} memoryBand=${plan.runtimeCapabilities.memoryBand} loadBand=${plan.runtimeCapabilities.loadBand} failurePolicy=${plan.failurePolicy} vitestMaxWorkers=${String(plan.executionBudget.vitestMaxWorkers ?? "default")} topLevelParallel=${plan.topLevelParallelEnabled ? String(plan.topLevelParallelLimit) : "off"}`,
     ...plan.selectedUnits.map(
       (unit) =>
-        `${unit.id} filters=${String(countExplicitEntryFilters(unit.args) ?? "all")} maxWorkers=${String(
+        `${unit.id} filters=${String(countUnitEntryFilters(unit) ?? "all")} maxWorkers=${String(
           unit.maxWorkers ?? "default",
         )} surface=${unit.surface} isolate=${unit.isolate ? "yes" : "no"} pool=${unit.pool}`,
     ),
@@ -332,6 +344,7 @@ const partitionUnitsBySurface = (units, surface) => {
 export async function executePlan(plan, options = {}) {
   const env = options.env ?? process.env;
   const artifacts = options.artifacts ?? createExecutionArtifacts(env);
+  const spawnImpl = options.spawn ?? spawn;
   const pnpmInvocation = resolvePnpmCommandInvocation({
     npmExecPath: env.npm_execpath,
     nodeExecPath: process.execPath,
@@ -446,6 +459,8 @@ export async function executePlan(plan, options = {}) {
       );
       const heapSnapshotDir =
         heapSnapshotBaseDir === null ? null : path.join(heapSnapshotBaseDir, unit.id);
+      const reportOnSignalEnabled =
+        (env.OPENCLAW_TEST_REPORT_ON_SIGNAL ?? "").trim().toLowerCase() === "1";
       let resolvedNodeOptions =
         maxOldSpaceSizeMb && !nextNodeOptions.includes("--max-old-space-size=")
           ? `${nextNodeOptions} --max-old-space-size=${maxOldSpaceSizeMb}`.trim()
@@ -491,6 +506,23 @@ export async function executePlan(plan, options = {}) {
           "--heapsnapshot-signal=",
           `--heapsnapshot-signal=${heapSnapshotSignal}`,
         );
+        if (reportOnSignalEnabled) {
+          resolvedNodeOptions = ensureNodeOptionFlag(
+            resolvedNodeOptions,
+            "--report-on-signal",
+            "--report-on-signal",
+          );
+          resolvedNodeOptions = ensureNodeOptionFlag(
+            resolvedNodeOptions,
+            "--report-signal=",
+            `--report-signal=${heapSnapshotSignal}`,
+          );
+          resolvedNodeOptions = ensureNodeOptionFlag(
+            resolvedNodeOptions,
+            "--report-directory=",
+            `--report-directory=${heapSnapshotDir}`,
+          );
+        }
       }
       let output = "";
       let fatalSeen = false;
@@ -619,12 +651,24 @@ export async function executePlan(plan, options = {}) {
           .toSorted((left, right) => right.deltaKb - left.deltaKb)
           .slice(0, memoryTraceTopCount)
           .map((record) => `${record.file}:${formatMemoryDeltaKb(record.deltaKb)}`);
+        const reportGrowth =
+          reportOnSignalEnabled && heapSnapshotDir
+            ? summarizeDiagnosticReports(heapSnapshotDir)
+                .filter((record) => record.rssDeltaKb > 0 || record.usedHeapDeltaKb > 0)
+                .slice(0, memoryTraceTopCount)
+                .map(
+                  (record) =>
+                    `pid=${String(record.pid)} rss=${formatMemoryDeltaKb(record.rssDeltaKb)} heap=${formatMemoryDeltaKb(record.usedHeapDeltaKb)} external=${formatMemoryDeltaKb(record.externalDeltaKb)}`,
+                )
+            : [];
         console.log(
           `[test-parallel][mem] summary ${unit.id} files=${memoryFileRecords.length} peak=${formatMemoryKb(
             peakTreeSample?.rssKb ?? 0,
           )} totalDelta=${formatMemoryDeltaKb(totalDeltaKb)} peakAt=${
             peakTreeSample?.reason ?? "n/a"
-          } top=${topGrowthFiles.length > 0 ? topGrowthFiles.join(", ") : "none"}`,
+          } top=${topGrowthFiles.length > 0 ? topGrowthFiles.join(", ") : "none"} reports=${
+            reportGrowth.length > 0 ? reportGrowth.join(", ") : "none"
+          }`,
         );
       };
       const clearChildTimers = () => {
@@ -729,7 +773,7 @@ export async function executePlan(plan, options = {}) {
           childEnv.OPENCLAW_VITEST_FS_MODULE_CACHE_PATH = vitestFsModuleCachePath;
           laneLogStream.write(`[test-parallel] fsModuleCachePath=${vitestFsModuleCachePath}\n`);
         }
-        child = spawn(pnpmInvocation.command, spawnArgs, {
+        child = spawnImpl(pnpmInvocation.command, spawnArgs, {
           stdio: ["inherit", "pipe", "pipe"],
           env: childEnv,
           shell: false,
@@ -810,7 +854,7 @@ export async function executePlan(plan, options = {}) {
       results.push(await runOnce(unit, extraArgs));
       return results;
     }
-    const explicitFilterCount = countExplicitEntryFilters(unit.args);
+    const explicitFilterCount = countUnitEntryFilters(unit);
     const topLevelAssignedShard = plan.topLevelSingleShardAssignments.get(unit);
     if (topLevelAssignedShard !== undefined) {
       if (plan.shardIndexOverride !== null && plan.shardIndexOverride !== topLevelAssignedShard) {

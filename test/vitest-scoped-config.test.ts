@@ -6,6 +6,9 @@ import { createChannelsVitestConfig } from "../vitest.channels.config.ts";
 import { createExtensionsVitestConfig } from "../vitest.extensions.config.ts";
 import { createGatewayVitestConfig } from "../vitest.gateway.config.ts";
 import { createScopedVitestConfig, resolveVitestIsolation } from "../vitest.scoped-config.ts";
+import { BUNDLED_PLUGIN_TEST_GLOB, bundledPluginFile } from "./helpers/bundled-plugin-paths.js";
+
+const EXTENSIONS_CHANNEL_GLOB = ["extensions", "channel", "**"].join("/");
 
 describe("resolveVitestIsolation", () => {
   it("defaults shared scoped configs to non-isolated workers", () => {
@@ -36,10 +39,10 @@ describe("createScopedVitestConfig", () => {
   });
 
   it("relativizes scoped include and exclude patterns to the configured dir", () => {
-    const config = createScopedVitestConfig(["extensions/**/*.test.ts"], {
+    const config = createScopedVitestConfig([BUNDLED_PLUGIN_TEST_GLOB], {
       dir: "extensions",
       env: {},
-      exclude: ["extensions/channel/**", "dist/**"],
+      exclude: [EXTENSIONS_CHANNEL_GLOB, "dist/**"],
     });
 
     expect(config.test?.include).toEqual(["**/*.test.ts"]);
@@ -64,7 +67,10 @@ describe("scoped vitest configs", () => {
       fs.writeFileSync(
         includeFile,
         JSON.stringify([
-          "extensions/discord/src/monitor/message-handler.preflight.acp-bindings.test.ts",
+          bundledPluginFile(
+            "discord",
+            "src/monitor/message-handler.preflight.acp-bindings.test.ts",
+          ),
         ]),
         "utf8",
       );
@@ -74,7 +80,7 @@ describe("scoped vitest configs", () => {
       });
 
       expect(config.test?.include).toEqual([
-        "extensions/discord/src/monitor/message-handler.preflight.acp-bindings.test.ts",
+        bundledPluginFile("discord", "src/monitor/message-handler.preflight.acp-bindings.test.ts"),
       ]);
     } finally {
       fs.rmSync(tempDir, { recursive: true, force: true });
@@ -89,6 +95,21 @@ describe("scoped vitest configs", () => {
   it("normalizes extension include patterns relative to the scoped dir", () => {
     expect(defaultExtensionsConfig.test?.dir).toBe("extensions");
     expect(defaultExtensionsConfig.test?.include).toEqual(["**/*.test.ts"]);
+  });
+
+  it("keeps telegram fetch network policy in extensions while excluding other telegram channel suites", () => {
+    const extensionExcludes = defaultExtensionsConfig.test?.exclude ?? [];
+    expect(
+      extensionExcludes.some((pattern) => path.matchesGlob("telegram/src/fetch.test.ts", pattern)),
+    ).toBe(true);
+    expect(
+      extensionExcludes.some((pattern) =>
+        path.matchesGlob("telegram/src/fetch.network-policy.test.ts", pattern),
+      ),
+    ).toBe(false);
+    expect(defaultChannelsConfig.test?.exclude).toContain(
+      bundledPluginFile("telegram", "src/fetch.network-policy.test.ts"),
+    );
   });
 
   it("normalizes gateway include patterns relative to the scoped dir", () => {
