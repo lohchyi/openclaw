@@ -12,6 +12,7 @@ import { sanitizeForLog } from "../../terminal/ansi.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { resolveOpenClawAgentDir } from "../agent-paths.js";
 import { hasConfiguredModelFallbacks } from "../agent-scope.js";
+import { resolveSessionKeyForRequest } from "../command/session.js";
 import {
   type AuthProfileFailureReason,
   markAuthProfileFailure,
@@ -97,9 +98,50 @@ import { describeUnknownError } from "./utils.js";
 
 type ApiKeyInfo = ResolvedProviderAuth;
 
+/**
+ * Best-effort backfill of sessionKey from sessionId when not explicitly provided.
+ * When resolution succeeds the resolved key is returned; when it fails (corrupt store,
+ * sessionId not found, etc.) the original value is returned unchanged. This is a
+ * read-only lookup with no side effects.
+ * See: https://github.com/openclaw/openclaw/issues/60552
+ */
+function backfillSessionKey(params: {
+  config: RunEmbeddedPiAgentParams["config"];
+  sessionId: string;
+  sessionKey?: string;
+}): string | undefined {
+  const trimmed = params.sessionKey?.trim() || undefined;
+  if (trimmed) return trimmed;
+  if (!params.config || !params.sessionId) return undefined;
+  try {
+    // Intentionally omit agentId to avoid resolveExplicitAgentSessionKey() binding
+    // one-off callers (e.g. model probes) to the agent's main session.
+    const resolved = resolveSessionKeyForRequest({
+      cfg: params.config,
+      sessionId: params.sessionId,
+    });
+    return resolved.sessionKey?.trim() || undefined;
+  } catch (err) {
+    log.warn(
+      `[backfillSessionKey] Failed to resolve sessionKey for sessionId=${sanitizeForLog(params.sessionId)}: ${describeUnknownError(err)}`,
+    );
+    return undefined;
+  }
+}
+
 export async function runEmbeddedPiAgent(
   params: RunEmbeddedPiAgentParams,
 ): Promise<EmbeddedPiRunResult> {
+  // Resolve sessionKey early so all downstream consumers (hooks, LCM, compaction)
+  // receive a non-null key even when callers omit it. See #60552.
+  const effectiveSessionKey = backfillSessionKey({
+    config: params.config,
+    sessionId: params.sessionId,
+    sessionKey: params.sessionKey,
+  });
+  if (effectiveSessionKey && effectiveSessionKey !== params.sessionKey) {
+    params = { ...params, sessionKey: effectiveSessionKey };
+  }
   const sessionLane = resolveSessionLane(params.sessionKey?.trim() || params.sessionId);
   const globalLane = resolveGlobalLane(params.lane);
   const enqueueGlobal =
