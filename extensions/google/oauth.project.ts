@@ -97,25 +97,24 @@ export async function resolveGoogleOAuthIdentity(accessToken: string): Promise<{
 
 async function discoverProject(accessToken: string): Promise<string> {
   const envProject = process.env.GOOGLE_CLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT_ID;
-  const platform = resolvePlatform();
   const metadata = {
-    ideType: "ANTIGRAVITY",
-    platform,
+    ideType: "IDE_UNSPECIFIED",
+    platform: "PLATFORM_UNSPECIFIED",
     pluginType: "GEMINI",
   };
   const headers = {
     Authorization: `Bearer ${accessToken}`,
     "Content-Type": "application/json",
-    "User-Agent": "google-api-nodejs-client/9.15.1",
-    "X-Goog-Api-Client": `gl-node/${process.versions.node}`,
+    "User-Agent": "google-cloud-sdk vscode_cloudshelleditor/0.1",
+    "X-Goog-Api-Client": "gl-node/22.17.0",
     "Client-Metadata": JSON.stringify(metadata),
   };
 
   const loadBody = {
-    ...(envProject ? { cloudaicompanionProject: envProject } : {}),
+    cloudaicompanionProject: envProject || undefined,
     metadata: {
       ...metadata,
-      ...(envProject ? { duetProject: envProject } : {}),
+      duetProject: envProject || undefined,
     },
   };
 

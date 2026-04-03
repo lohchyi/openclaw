@@ -93,15 +93,44 @@ export function extractGeminiCliCredentials(): { clientId: string; clientSecret:
         content = credentialFs.readFileSync(found, "utf8");
         break;
       }
+
+      // Check for bundled gemini-cli
+      if (!content) {
+        const bundleDir = join(geminiCliDir, "bundle");
+        if (credentialFs.existsSync(bundleDir)) {
+          try {
+            for (const entry of readdirSync(bundleDir)) {
+              if (entry.endsWith(".js")) {
+                const p = join(bundleDir, entry);
+                const c = readFileSync(p, "utf8");
+                if (c.includes(".apps.googleusercontent.com") && c.includes("GOCSPX-")) {
+                  content = c;
+                  break;
+                }
+              }
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
     }
     if (!content) {
       return null;
     }
 
-    const idMatch = content.match(/(\d+-[a-z0-9]+\.apps\.googleusercontent\.com)/);
-    const secretMatch = content.match(/(GOCSPX-[A-Za-z0-9_-]+)/);
-    if (idMatch && secretMatch) {
-      cachedGeminiCliCredentials = { clientId: idMatch[1], clientSecret: secretMatch[1] };
+    const idMatch =
+      content.match(/OAUTH_CLIENT_ID\s*=\s*"([^"]+)"/) ||
+      content.match(/(\d+-[a-z0-9]+\.apps\.googleusercontent\.com)/);
+    const secretMatch =
+      content.match(/OAUTH_CLIENT_SECRET\s*=\s*"([^"]+)"/) ||
+      content.match(/(GOCSPX-[A-Za-z0-9_-]+)/);
+
+    const clientId = idMatch ? (idMatch[1] || idMatch[0]) : null;
+    const clientSecret = secretMatch ? (secretMatch[1] || secretMatch[0]) : null;
+
+    if (clientId && clientSecret) {
+      cachedGeminiCliCredentials = { clientId, clientSecret };
       return cachedGeminiCliCredentials;
     }
   } catch {
