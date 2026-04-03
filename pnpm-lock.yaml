@@ -698,6 +698,8 @@ importers:
 
   extensions/xiaomi: {}
 
+  extensions/you: {}
+
   extensions/zai: {}
 
   extensions/zalo:
