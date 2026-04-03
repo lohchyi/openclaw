@@ -196,16 +196,22 @@ describe("matrixMessageActions", () => {
       },
     } as CoreConfig;
 
-    const assistantActions =
-      matrixMessageActions.describeMessageTool!({
-        cfg,
-        accountId: "assistant",
-      } as never).actions;
-    const opsActions =
-      matrixMessageActions.describeMessageTool!({
-        cfg,
-        accountId: "ops",
-      } as never).actions;
+    const assistantDiscovery = matrixMessageActions.describeMessageTool!({
+      cfg,
+      accountId: "assistant",
+    } as never);
+    if (!assistantDiscovery) {
+      throw new Error("describeMessageTool returned null for assistant");
+    }
+    const assistantActions = assistantDiscovery.actions;
+    const opsDiscovery = matrixMessageActions.describeMessageTool!({
+      cfg,
+      accountId: "ops",
+    } as never);
+    if (!opsDiscovery) {
+      throw new Error("describeMessageTool returned null for ops");
+    }
+    const opsActions = opsDiscovery.actions;
 
     expect(assistantActions).not.toContain("react");
     expect(assistantActions).not.toContain("reactions");

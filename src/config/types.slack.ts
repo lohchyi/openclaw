@@ -50,6 +50,7 @@ export type SlackChannelConfig = {
 
 export type SlackReactionNotificationMode = "off" | "own" | "all" | "allowlist";
 export type SlackStreamingMode = "off" | "partial" | "block" | "progress";
+export type SlackLegacyStreamMode = "replace" | "status_final" | "append";
 export type SlackExecApprovalTarget = "dm" | "channel" | "both";
 export type SlackExecApprovalConfig = {
   /** Enable mode for Slack exec approvals on this account. Default: auto when approvers can be resolved; false disables. */
@@ -103,6 +104,8 @@ export type SlackThreadConfig = {
 export type SlackAccountConfig = {
   /** Optional display name for this account (used in CLI/UI lists). */
   name?: string;
+  /** Legacy stream mode alias kept for config migration compatibility. */
+  streamMode?: SlackLegacyStreamMode;
   /** Slack connection mode (socket|http). Default: socket. */
   mode?: "socket" | "http";
   /** Slack signing secret (required for HTTP mode). */
@@ -163,7 +166,7 @@ export type SlackAccountConfig = {
    * - "block": append chunked preview updates
    * - "progress": show progress status, then send final text
    */
-  streaming?: SlackStreamingMode;
+  streaming?: SlackStreamingMode | boolean;
   /**
    * Slack native text streaming toggle (`chat.startStream` / `chat.appendStream` / `chat.stopStream`).
    * Used when `streaming` is `partial`. Default: true.

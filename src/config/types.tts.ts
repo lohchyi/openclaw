@@ -40,6 +40,10 @@ export type TtsConfig = {
   modelOverrides?: TtsModelOverrideConfig;
   /** Provider-specific TTS settings keyed by speech provider id. */
   providers?: TtsProviderConfigMap;
+  /** Legacy OpenAI provider alias kept for config migration compatibility. */
+  openai?: Record<string, unknown>;
+  /** Legacy Edge provider alias kept for config migration compatibility. */
+  edge?: Record<string, unknown>;
   /** Optional path for local TTS user preferences JSON. */
   prefsPath?: string;
   /** Hard cap for text sent to TTS (chars). */

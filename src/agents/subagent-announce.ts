@@ -382,8 +382,22 @@ export async function runSubagentAnnounceFlow(params: {
     try {
       subagentRegistryRuntime = await loadSubagentRegistryRuntime();
     } catch (err) {
+      const loadErrorMessage =
+        err instanceof Error
+          ? err.message || "error"
+          : err === undefined || err === null
+            ? "unknown error"
+            : typeof err === "string"
+              ? err
+              : (() => {
+                  try {
+                    return JSON.stringify(err);
+                  } catch {
+                    return "error";
+                  }
+                })();
       defaultRuntime.log(
-        `[warn] Subagent announce registry runtime load failed; using best-effort announce fallback: ${summarizeDeliveryError(err)}`,
+        `[warn] Subagent announce registry runtime load failed; using best-effort announce fallback: ${loadErrorMessage}`,
       );
     }
     if (subagentRegistryRuntime) {

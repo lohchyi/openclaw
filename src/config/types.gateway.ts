@@ -73,6 +73,16 @@ export type ResolvedTalkConfig = {
 export type TalkConfig = {
   /** Active Talk TTS provider (for example "elevenlabs"). */
   provider?: string;
+  /** Legacy top-level voice override kept for config migration compatibility. */
+  voiceId?: string;
+  /** Legacy top-level voice alias map kept for config migration compatibility. */
+  voiceAliases?: Record<string, string>;
+  /** Legacy top-level model override kept for config migration compatibility. */
+  modelId?: string;
+  /** Legacy top-level output format kept for config migration compatibility. */
+  outputFormat?: string;
+  /** Legacy top-level API key kept for config migration compatibility. */
+  apiKey?: SecretInput;
   /** Provider-specific Talk config keyed by provider id. */
   providers?: Record<string, TalkProviderConfig>;
   /** Stop speaking when user starts talking (default: true). */

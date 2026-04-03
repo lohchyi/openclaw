@@ -223,6 +223,8 @@ export type DiscordAutoPresenceConfig = {
 export type DiscordAccountConfig = {
   /** Optional display name for this account (used in CLI/UI lists). */
   name?: string;
+  /** Legacy stream mode alias kept for config migration compatibility. */
+  streamMode?: DiscordStreamMode | boolean;
   /** Optional provider capability tags used for agent/runtime guidance. */
   capabilities?: string[];
   /** Markdown formatting overrides (tables). */
@@ -265,7 +267,7 @@ export type DiscordAccountConfig = {
    * - "block": stream in chunked preview updates
    * - "progress": alias that maps to "partial" on Discord
    */
-  streaming?: DiscordStreamMode;
+  streaming?: DiscordStreamMode | boolean;
   /** Chunking config for Discord stream previews in `streaming: "block"`. */
   draftChunk?: BlockStreamingChunkConfig;
   /** Merge streamed block replies before sending. */

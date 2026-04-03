@@ -95,6 +95,8 @@ export type TelegramCustomCommand = {
 export type TelegramAccountConfig = {
   /** Optional display name for this account (used in CLI/UI lists). */
   name?: string;
+  /** Legacy stream mode alias kept for config migration compatibility. */
+  streamMode?: TelegramStreamingMode | boolean;
   /** Optional provider capability tags used for agent/runtime guidance. */
   capabilities?: TelegramCapabilitiesConfig;
   /** Telegram-native exec approval delivery + approver authorization. */
@@ -157,7 +159,7 @@ export type TelegramAccountConfig = {
    * - "block": stream in larger chunked updates
    * - "progress": alias that maps to "partial" on Telegram
    */
-  streaming?: TelegramStreamingMode;
+  streaming?: TelegramStreamingMode | boolean;
   /** Disable block streaming for this account. */
   blockStreaming?: boolean;
   /** @deprecated Legacy chunking config from `streamMode: "block"`; ignored after migration. */

@@ -26,6 +26,8 @@ export type AgentSandboxConfig = {
    * - "all": allow session tools to target any session
    */
   sessionToolsVisibility?: "spawned" | "all";
+  /** Legacy alias kept for scope migration compatibility. */
+  perSession?: boolean;
   /** Container/workspace scope for sandbox isolation. */
   scope?: "session" | "agent" | "shared";
   workspaceRoot?: string;
