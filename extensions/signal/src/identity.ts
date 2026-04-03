@@ -24,6 +24,11 @@ export function looksLikeUuid(value: string): boolean {
   return /[a-f]/i.test(compact);
 }
 
+/** Strict UUID v4 validation (hyphenated form only). */
+export function isStrictUuid(value: string): boolean {
+  return UUID_HYPHENATED_RE.test(value);
+}
+
 function stripSignalPrefix(value: string): string {
   return value.replace(/^signal:/i, "").trim();
 }
