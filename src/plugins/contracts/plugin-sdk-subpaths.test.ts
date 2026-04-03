@@ -275,6 +275,11 @@ describe("plugin-sdk subpath exports", () => {
     ]) {
       expectSourceMentions(subpath, ["chunkTextForOutbound"]);
     }
+    expectSourceMentions("approval-auth-runtime", [
+      "createResolvedApproverActionAuthAdapter",
+      "resolveApprovalApprovers",
+    ]);
+    expectSourceMentions("reply-chunking", ["chunkText", "chunkTextWithMode"]);
     expectSourceMentions("reply-history", [
       "buildPendingHistoryContextFromMap",
       "clearHistoryEntriesIfEnabled",
@@ -375,7 +380,7 @@ describe("plugin-sdk subpath exports", () => {
         /plugins\/runtime\/runtime-(?:discord|imessage|line|signal|slack|telegram|whatsapp)(?:[-.][^"']*)?\.js/u,
       exclude: [
         "src/plugins/runtime/runtime-plugin-boundary.ts",
-        "src/plugins/runtime/runtime-web-channel-boundary.ts",
+        "src/plugins/runtime/runtime-web-channel-plugin.ts",
       ],
       excludeFilesMatching: [/\.test\.ts$/u, /\.test-harness\.ts$/u],
     });
@@ -720,7 +725,11 @@ describe("plugin-sdk subpath exports", () => {
     expectSourceOmitsSnippet("agent-runtime", "./sglang.js");
     expectSourceOmitsSnippet("agent-runtime", "./vllm.js");
     expectSourceOmitsSnippet("agent-runtime", "../../extensions/");
+    expectSourceOmitsSnippet("google-model-id", "./google.js");
+    expectSourceOmitsSnippet("google-model-id", "./facade-runtime.js");
+    expectSourceOmitsSnippet("google-model-id", "../../extensions/");
     expectSourceOmitsSnippet("xai-model-id", "./xai.js");
+    expectSourceOmitsSnippet("xai-model-id", "./facade-runtime.js");
     expectSourceOmitsSnippet("xai-model-id", "../../extensions/");
     expectSourceMentions("sandbox", ["registerSandboxBackend", "runPluginCommandWithTimeout"]);
 
