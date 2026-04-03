@@ -18,6 +18,8 @@ const promptAndConfigureOllamaMock = vi.hoisted(() =>
   })),
 );
 const ensureOllamaModelPulledMock = vi.hoisted(() => vi.fn(async () => {}));
+const innerStreamFnMock = vi.hoisted(() => vi.fn(() => ({}) as never));
+const resolveEnvApiKeyMock = vi.hoisted(() => vi.fn(() => null as { apiKey: string } | null));
 
 vi.mock("./api.js", () => ({
   promptAndConfigureOllama: promptAndConfigureOllamaMock,
@@ -25,6 +27,19 @@ vi.mock("./api.js", () => ({
   configureOllamaNonInteractive: vi.fn(),
   buildOllamaProvider: vi.fn(),
 }));
+
+vi.mock("./src/stream.js", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("./src/stream.js")>();
+  return {
+    ...orig,
+    createConfiguredOllamaStreamFn: () => innerStreamFnMock,
+  };
+});
+
+vi.mock("openclaw/plugin-sdk/provider-auth-runtime", async (importOriginal) => {
+  const orig = await importOriginal<Record<string, unknown>>();
+  return { ...orig, resolveEnvApiKey: resolveEnvApiKeyMock };
+});
 
 function registerProvider() {
   const registerProviderMock = vi.fn();
@@ -267,7 +282,8 @@ describe("ollama plugin", () => {
   });
 
   describe("createStreamFn key injection", () => {
-    it("does not inject key when apiKey is the default marker", () => {
+    it("returns inner stream function unwrapped when apiKey is the default marker", () => {
+      resolveEnvApiKeyMock.mockReturnValue(null);
       const provider = registerProvider();
       const streamFn = provider.createStreamFn?.({
         config: {
@@ -279,58 +295,85 @@ describe("ollama plugin", () => {
         },
         model: { id: "test", provider: "ollama", api: "ollama" },
       });
-      expect(typeof streamFn).toBe("function");
+      // "ollama-local" is the synthetic marker — no wrapping, returns inner fn directly
+      expect(streamFn).toBe(innerStreamFnMock);
     });
 
     it("injects env-var resolved key into stream options", () => {
-      const original = process.env.OLLAMA_API_KEY;
-      process.env.OLLAMA_API_KEY = "test-cloud-key";
-      try {
-        const provider = registerProvider();
-        const streamFn = provider.createStreamFn?.({
-          config: {
-            models: {
-              providers: {
-                ollama: { baseUrl: "https://ollama.com", apiKey: "OLLAMA_API_KEY" },
-              },
-            },
-          },
-          model: { id: "test", provider: "ollama", api: "ollama" },
-        });
-        // The wrapper should be a function (not the raw inner fn)
-        expect(typeof streamFn).toBe("function");
-      } finally {
-        if (original !== undefined) {
-          process.env.OLLAMA_API_KEY = original;
-        } else {
-          delete process.env.OLLAMA_API_KEY;
-        }
-      }
-    });
-
-    it("injects inline key when config has a non-marker value", () => {
+      resolveEnvApiKeyMock.mockReturnValue({ apiKey: "resolved-cloud-key" });
       const provider = registerProvider();
       const streamFn = provider.createStreamFn?.({
         config: {
           models: {
             providers: {
-              ollama: { baseUrl: "https://ollama.com", apiKey: "sk-short" },
+              ollama: { baseUrl: "https://ollama.com", apiKey: "OLLAMA_API_KEY" },
             },
           },
         },
         model: { id: "test", provider: "ollama", api: "ollama" },
       });
-      // Should produce a wrapper (not the raw fn) since "sk-short" is a real key
-      expect(typeof streamFn).toBe("function");
+      // Should be a wrapper, not the raw inner fn
+      expect(streamFn).not.toBe(innerStreamFnMock);
+
+      innerStreamFnMock.mockClear();
+      void streamFn?.({} as never, {} as never, {});
+      expect(innerStreamFnMock).toHaveBeenCalledTimes(1);
+      const passedOpts = innerStreamFnMock.mock.calls[0]?.[2];
+      expect(passedOpts?.apiKey).toBe("resolved-cloud-key");
     });
 
-    it("does not inject key when no provider config is present", () => {
+    it("falls back to inline key when resolveEnvApiKey returns null", () => {
+      resolveEnvApiKeyMock.mockReturnValue(null);
+      const provider = registerProvider();
+      const streamFn = provider.createStreamFn?.({
+        config: {
+          models: {
+            providers: {
+              ollama: { baseUrl: "https://ollama.com", apiKey: "sk-my-inline-token" },
+            },
+          },
+        },
+        model: { id: "test", provider: "ollama", api: "ollama" },
+      });
+      expect(streamFn).not.toBe(innerStreamFnMock);
+
+      innerStreamFnMock.mockClear();
+      void streamFn?.({} as never, {} as never, {});
+      expect(innerStreamFnMock).toHaveBeenCalledTimes(1);
+      const passedOpts = innerStreamFnMock.mock.calls[0]?.[2];
+      expect(passedOpts?.apiKey).toBe("sk-my-inline-token");
+    });
+
+    it("does not override an existing apiKey in options", () => {
+      resolveEnvApiKeyMock.mockReturnValue({ apiKey: "resolved-cloud-key" });
+      const provider = registerProvider();
+      const streamFn = provider.createStreamFn?.({
+        config: {
+          models: {
+            providers: {
+              ollama: { baseUrl: "https://ollama.com", apiKey: "OLLAMA_API_KEY" },
+            },
+          },
+        },
+        model: { id: "test", provider: "ollama", api: "ollama" },
+      });
+
+      innerStreamFnMock.mockClear();
+      void streamFn?.({} as never, {} as never, { apiKey: "caller-provided-key" } as never);
+      expect(innerStreamFnMock).toHaveBeenCalledTimes(1);
+      const passedOpts = innerStreamFnMock.mock.calls[0]?.[2];
+      expect(passedOpts?.apiKey).toBe("caller-provided-key");
+    });
+
+    it("returns inner stream function unwrapped when no provider config is present", () => {
+      resolveEnvApiKeyMock.mockReturnValue(null);
       const provider = registerProvider();
       const streamFn = provider.createStreamFn?.({
         config: {},
         model: { id: "test", provider: "ollama", api: "ollama" },
       });
-      expect(typeof streamFn).toBe("function");
+      // No provider config means no apiKey — returns inner fn directly
+      expect(streamFn).toBe(innerStreamFnMock);
     });
   });
 });
