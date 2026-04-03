@@ -791,7 +791,9 @@ describe("createFollowupRunner messaging tool dedupe", () => {
     const { onBlockReply } = await runMessagingCase({
       agentResult: {
         ...makeTextReplyDedupeResult(),
-        messagingToolSentTargets: [{ tool: "slack", provider: "slack", to: "channel:C1" }],
+        messagingToolSentTargets: [
+          { tool: "slack", provider: "slack", to: "channel:C1", sentText: true },
+        ],
       },
       queued: baseQueuedRun("slack"),
     });
@@ -803,7 +805,9 @@ describe("createFollowupRunner messaging tool dedupe", () => {
     const { onBlockReply } = await runMessagingCase({
       agentResult: {
         ...makeTextReplyDedupeResult(),
-        messagingToolSentTargets: [{ tool: "telegram", provider: "telegram", to: "268300329" }],
+        messagingToolSentTargets: [
+          { tool: "telegram", provider: "telegram", to: "268300329", sentText: true },
+        ],
       },
       queued: {
         ...baseQueuedRun("heartbeat"),
@@ -877,7 +881,9 @@ describe("createFollowupRunner messaging tool dedupe", () => {
     const { onBlockReply } = await runMessagingCase({
       agentResult: {
         ...makeTextReplyDedupeResult(),
-        messagingToolSentTargets: [{ tool: "slack", provider: "slack", to: "channel:C1" }],
+        messagingToolSentTargets: [
+          { tool: "slack", provider: "slack", to: "channel:C1", sentText: true },
+        ],
         meta: {
           agentMeta: {
             usage: { input: 1_000, output: 50 },
