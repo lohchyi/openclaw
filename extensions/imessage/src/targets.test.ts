@@ -1,16 +1,16 @@
 import * as processRuntime from "openclaw/plugin-sdk/process-runtime";
 import * as setupRuntime from "openclaw/plugin-sdk/setup";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import * as clientModule from "./client.js";
 import { imessagePlugin } from "./channel.js";
 import * as channelRuntimeModule from "./channel.runtime.js";
+import * as clientModule from "./client.js";
 import {
   resolveIMessageGroupRequireMention,
   resolveIMessageGroupToolPolicy,
 } from "./group-policy.js";
 import { probeIMessage } from "./probe.js";
-import { parseIMessageAllowFromEntries } from "./setup-surface.js";
 import { imessageDmPolicy } from "./setup-core.js";
+import { parseIMessageAllowFromEntries } from "./setup-surface.js";
 import {
   formatIMessageChatTarget,
   inferIMessageTargetChatType,

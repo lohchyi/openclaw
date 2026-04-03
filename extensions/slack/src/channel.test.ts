@@ -159,10 +159,12 @@ describe("slackPlugin actions", () => {
       },
     };
 
-    expect(slackPlugin.actions?.describeMessageTool?.({ cfg, accountId: "default" })).toMatchObject({
-      actions: ["send"],
-      capabilities: ["blocks"],
-    });
+    expect(slackPlugin.actions?.describeMessageTool?.({ cfg, accountId: "default" })).toMatchObject(
+      {
+        actions: ["send"],
+        capabilities: ["blocks"],
+      },
+    );
     expect(slackPlugin.actions?.describeMessageTool?.({ cfg, accountId: "work" })).toMatchObject({
       actions: [
         "send",

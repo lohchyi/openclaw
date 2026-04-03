@@ -165,10 +165,7 @@ describe("whatsapp setup wizard", () => {
     expect(named.cfg.channels?.whatsapp?.dmPolicy).toBe("disabled");
     expect(named.cfg.channels?.whatsapp?.allowFrom).toEqual(["+15555550123"]);
     expect(named.cfg.channels?.whatsapp?.accounts?.work?.dmPolicy).toBe("open");
-    expect(named.cfg.channels?.whatsapp?.accounts?.work?.allowFrom).toEqual([
-      "*",
-      "+15555550123",
-    ]);
+    expect(named.cfg.channels?.whatsapp?.accounts?.work?.allowFrom).toEqual(["*", "+15555550123"]);
     expect(harness.note).toHaveBeenCalledWith(
       expect.stringContaining(
         "`channels.whatsapp.accounts.work.dmPolicy` + `channels.whatsapp.accounts.work.allowFrom`",

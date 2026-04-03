@@ -15,9 +15,9 @@ const loadZaloActionsRuntime = createLazyRuntimeNamedExport(
 const providerId = "zalo";
 
 function listEnabledAccounts(cfg: OpenClawConfig, accountId?: string | null) {
-  return (accountId ? [resolveZaloAccount({ cfg, accountId })] : listEnabledZaloAccounts(cfg)).filter(
-    (account) => account.enabled && account.tokenSource !== "none",
-  );
+  return (
+    accountId ? [resolveZaloAccount({ cfg, accountId })] : listEnabledZaloAccounts(cfg)
+  ).filter((account) => account.enabled && account.tokenSource !== "none");
 }
 
 export const zaloMessageActions: ChannelMessageActionAdapter = {
