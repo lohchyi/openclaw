@@ -19,6 +19,7 @@ import type {
   ResponseInputMessageContentList,
 } from "openai/resources/responses/responses.js";
 import { fetchWithSsrFGuard } from "../infra/net/fetch-guard.js";
+import { resolveOpenAICompletionsCompatDefaultsFromCapabilities } from "./openai-completions-compat.js";
 import { resolveProviderRequestCapabilities } from "./provider-attribution.js";
 import {
   buildProviderRequestDispatcherPolicy,
@@ -964,11 +965,13 @@ export function buildOpenAIResponsesParams(
   options: OpenAIResponsesOptions | undefined,
 ) {
   const compat = getCompat(model as OpenAIModeModel);
+  const supportsDeveloperRole =
+    typeof compat.supportsDeveloperRole === "boolean" ? compat.supportsDeveloperRole : undefined;
   const messages = convertResponsesMessages(
     model,
     context,
     new Set(["openai", "openai-codex", "opencode", "azure-openai-responses"]),
-    { supportsDeveloperRole: compat.supportsDeveloperRole },
+    { supportsDeveloperRole },
   );
   const cacheRetention = resolveCacheRetention(options?.cacheRetention);
   const params: OpenAIResponsesRequestParams = {
@@ -1339,23 +1342,10 @@ function detectCompat(model: OpenAIModeModel) {
   });
   const endpointClass = capabilities.endpointClass;
   const isDefaultRoute = endpointClass === "default";
-  const isZai = endpointClass === "zai-native" || (isDefaultRoute && provider === "zai");
-  const isNonStandard =
-    endpointClass === "cerebras-native" ||
-    endpointClass === "chutes-native" ||
-    endpointClass === "deepseek-native" ||
-    endpointClass === "opencode-native" ||
-    endpointClass === "xai-native" ||
-    isZai ||
-    (isDefaultRoute &&
-      (provider === "cerebras" ||
-        provider === "chutes" ||
-        provider === "deepseek" ||
-        provider === "opencode" ||
-        provider === "xai"));
-  const useMaxTokens =
-    endpointClass === "chutes-native" || (isDefaultRoute && provider === "chutes");
-  const isGrok = endpointClass === "xai-native" || (isDefaultRoute && provider === "xai");
+  const compatDefaults = resolveOpenAICompletionsCompatDefaultsFromCapabilities({
+    provider,
+    ...capabilities,
+  });
   const isGroq = endpointClass === "groq-native" || (isDefaultRoute && provider === "groq");
   const reasoningEffortMap: Record<string, string> =
     isGroq && model.id === "qwen/qwen3-32b"
@@ -1368,25 +1358,19 @@ function detectCompat(model: OpenAIModeModel) {
         }
       : {};
   return {
-    supportsStore: !isNonStandard,
-    supportsDeveloperRole: !isNonStandard,
-    supportsReasoningEffort: !isGrok && !isZai,
+    supportsStore: compatDefaults.supportsStore,
+    supportsDeveloperRole: compatDefaults.supportsDeveloperRole,
+    supportsReasoningEffort: compatDefaults.supportsReasoningEffort,
     reasoningEffortMap,
-    supportsUsageInStreaming: true,
-    maxTokensField: useMaxTokens ? "max_tokens" : "max_completion_tokens",
+    supportsUsageInStreaming: compatDefaults.supportsUsageInStreaming,
+    maxTokensField: compatDefaults.maxTokensField,
     requiresToolResultName: false,
     requiresAssistantAfterToolResult: false,
     requiresThinkingAsText: false,
-    thinkingFormat: isZai
-      ? "zai"
-      : provider === "openrouter" ||
-          capabilities.endpointClass === "openrouter" ||
-          capabilities.attributionProvider === "openrouter"
-        ? "openrouter"
-        : "openai",
+    thinkingFormat: compatDefaults.thinkingFormat,
     openRouterRouting: {},
     vercelGatewayRouting: {},
-    supportsStrictMode: true,
+    supportsStrictMode: compatDefaults.supportsStrictMode,
   };
 }
 
@@ -1407,12 +1391,17 @@ function getCompat(model: OpenAIModeModel): {
 } {
   const detected = detectCompat(model);
   const compat = model.compat ?? {};
+  const supportsStore =
+    typeof compat.supportsStore === "boolean" ? compat.supportsStore : detected.supportsStore;
+  const supportsReasoningEffort =
+    typeof compat.supportsReasoningEffort === "boolean"
+      ? compat.supportsReasoningEffort
+      : detected.supportsReasoningEffort;
   return {
-    supportsStore: (compat.supportsStore as boolean | undefined) ?? detected.supportsStore,
+    supportsStore,
     supportsDeveloperRole:
       (compat.supportsDeveloperRole as boolean | undefined) ?? detected.supportsDeveloperRole,
-    supportsReasoningEffort:
-      (compat.supportsReasoningEffort as boolean | undefined) ?? detected.supportsReasoningEffort,
+    supportsReasoningEffort,
     reasoningEffortMap:
       (compat.reasoningEffortMap as Record<string, string> | undefined) ??
       detected.reasoningEffortMap,
