@@ -18,6 +18,10 @@ const promptAndConfigureOllamaMock = vi.hoisted(() =>
   })),
 );
 const ensureOllamaModelPulledMock = vi.hoisted(() => vi.fn(async () => {}));
+const innerStreamFnMock = vi.hoisted(() =>
+  vi.fn((_m: unknown, _ctx: unknown, _opts?: { apiKey?: string }) => ({}) as never),
+);
+const resolveEnvApiKeyMock = vi.hoisted(() => vi.fn(() => null as { apiKey: string } | null));
 
 vi.mock("./api.js", () => ({
   promptAndConfigureOllama: promptAndConfigureOllamaMock,
@@ -25,6 +29,24 @@ vi.mock("./api.js", () => ({
   configureOllamaNonInteractive: vi.fn(),
   buildOllamaProvider: vi.fn(),
 }));
+
+vi.mock("./src/stream.js", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("./src/stream.js")>();
+  return {
+    ...orig,
+    createConfiguredOllamaStreamFn: () => innerStreamFnMock,
+  };
+});
+
+vi.mock("openclaw/plugin-sdk/provider-auth", async (importOriginal) => {
+  const orig = await importOriginal<Record<string, unknown>>();
+  return { ...orig };
+});
+
+vi.mock("openclaw/plugin-sdk/provider-auth-runtime", async (importOriginal) => {
+  const orig = await importOriginal<Record<string, unknown>>();
+  return { ...orig, resolveEnvApiKey: resolveEnvApiKeyMock };
+});
 
 function registerProvider() {
   const registerProviderMock = vi.fn();
@@ -194,5 +216,188 @@ describe("ollama plugin", () => {
     expect(baseStreamFn).toHaveBeenCalledTimes(1);
     expect(payloadSeen?.think).toBe(false);
     expect((payloadSeen?.options as Record<string, unknown> | undefined)?.think).toBeUndefined();
+  });
+
+  describe("resolveSyntheticAuth", () => {
+    it("returns synthetic auth for HTTP endpoints", () => {
+      const provider = registerProvider();
+      for (const baseUrl of [
+        "http://localhost:11434",
+        "http://127.0.0.1:11434",
+        "http://192.168.4.50:11434",
+        "http://10.0.0.5:11434",
+        "http://gpu-node-server:11434",
+        "http://myhost.local:11434",
+      ]) {
+        const result = provider.resolveSyntheticAuth?.({
+          providerConfig: { baseUrl, api: "ollama", models: [] },
+        });
+        expect(result).toEqual(
+          expect.objectContaining({ apiKey: "ollama-local", mode: "api-key" }),
+        );
+      }
+    });
+
+    it("returns undefined for HTTPS endpoints on public hosts", () => {
+      const provider = registerProvider();
+      for (const baseUrl of [
+        "https://ollama.com",
+        "https://my-ollama.example.com:11434",
+        "https://cloud.ollama.ai",
+      ]) {
+        const result = provider.resolveSyntheticAuth?.({
+          providerConfig: { baseUrl, api: "ollama", models: [] },
+        });
+        expect(result).toBeUndefined();
+      }
+    });
+
+    it("returns synthetic auth for HTTPS endpoints on private/local hosts", () => {
+      const provider = registerProvider();
+      for (const baseUrl of [
+        "https://localhost:11434",
+        "https://192.168.1.100:11434",
+        "https://10.0.0.5:11434",
+        "https://ollama.local:443",
+        "https://ollama.internal:443",
+        "https://gpu-node-server:11434",
+      ]) {
+        const result = provider.resolveSyntheticAuth?.({
+          providerConfig: { baseUrl, api: "ollama", models: [] },
+        });
+        expect(result).toEqual(
+          expect.objectContaining({ apiKey: "ollama-local", mode: "api-key" }),
+        );
+      }
+    });
+
+    it("returns synthetic auth when no baseUrl is configured", () => {
+      const provider = registerProvider();
+      const result = provider.resolveSyntheticAuth?.({
+        providerConfig: { api: "ollama", models: [{ id: "test" }] },
+      });
+      expect(result).toEqual(expect.objectContaining({ apiKey: "ollama-local" }));
+    });
+
+    it("returns undefined when no provider config is present", () => {
+      const provider = registerProvider();
+      const result = provider.resolveSyntheticAuth?.({
+        providerConfig: undefined,
+      });
+      expect(result).toBeUndefined();
+    });
+  });
+
+  describe("createStreamFn key injection", () => {
+    it("returns inner stream function unwrapped when apiKey is the default marker", () => {
+      resolveEnvApiKeyMock.mockReturnValue(null);
+      const provider = registerProvider();
+      const streamFn = provider.createStreamFn?.({
+        config: {
+          models: {
+            providers: {
+              ollama: { baseUrl: "http://localhost:11434", apiKey: "ollama-local" },
+            },
+          },
+        },
+        model: { id: "test", provider: "ollama", api: "ollama" },
+      });
+      // "ollama-local" is the synthetic marker — no wrapping, returns inner fn directly
+      expect(streamFn).toBe(innerStreamFnMock);
+    });
+
+    it("injects env-var resolved key into stream options", () => {
+      resolveEnvApiKeyMock.mockReturnValue({ apiKey: "resolved-cloud-key" });
+      const provider = registerProvider();
+      const streamFn = provider.createStreamFn?.({
+        config: {
+          models: {
+            providers: {
+              ollama: { baseUrl: "https://ollama.com", apiKey: "OLLAMA_API_KEY" },
+            },
+          },
+        },
+        model: { id: "test", provider: "ollama", api: "ollama" },
+      });
+      // Should be a wrapper, not the raw inner fn
+      expect(streamFn).not.toBe(innerStreamFnMock);
+
+      innerStreamFnMock.mockClear();
+      void streamFn?.({} as never, {} as never, {});
+      expect(innerStreamFnMock).toHaveBeenCalledTimes(1);
+      const passedOpts = innerStreamFnMock.mock.calls[0]?.[2];
+      expect(passedOpts?.apiKey).toBe("resolved-cloud-key");
+    });
+
+    it("falls back to inline key when resolveEnvApiKey returns null", () => {
+      resolveEnvApiKeyMock.mockReturnValue(null);
+      const provider = registerProvider();
+      const streamFn = provider.createStreamFn?.({
+        config: {
+          models: {
+            providers: {
+              ollama: { baseUrl: "https://ollama.com", apiKey: "sk-my-inline-token" },
+            },
+          },
+        },
+        model: { id: "test", provider: "ollama", api: "ollama" },
+      });
+      expect(streamFn).not.toBe(innerStreamFnMock);
+
+      innerStreamFnMock.mockClear();
+      void streamFn?.({} as never, {} as never, {});
+      expect(innerStreamFnMock).toHaveBeenCalledTimes(1);
+      const passedOpts = innerStreamFnMock.mock.calls[0]?.[2];
+      expect(passedOpts?.apiKey).toBe("sk-my-inline-token");
+    });
+
+    it("does not inject unresolved env-var marker as a literal key", () => {
+      resolveEnvApiKeyMock.mockReturnValue(null);
+      const provider = registerProvider();
+      const streamFn = provider.createStreamFn?.({
+        config: {
+          models: {
+            providers: {
+              ollama: { baseUrl: "https://ollama.com", apiKey: "OLLAMA_API_KEY" },
+            },
+          },
+        },
+        model: { id: "test", provider: "ollama", api: "ollama" },
+      });
+      // Env var unset + config is a known marker → should NOT inject the marker string
+      expect(streamFn).toBe(innerStreamFnMock);
+    });
+
+    it("does not override an existing apiKey in options", () => {
+      resolveEnvApiKeyMock.mockReturnValue({ apiKey: "resolved-cloud-key" });
+      const provider = registerProvider();
+      const streamFn = provider.createStreamFn?.({
+        config: {
+          models: {
+            providers: {
+              ollama: { baseUrl: "https://ollama.com", apiKey: "OLLAMA_API_KEY" },
+            },
+          },
+        },
+        model: { id: "test", provider: "ollama", api: "ollama" },
+      });
+
+      innerStreamFnMock.mockClear();
+      void streamFn?.({} as never, {} as never, { apiKey: "caller-provided-key" } as never);
+      expect(innerStreamFnMock).toHaveBeenCalledTimes(1);
+      const passedOpts = innerStreamFnMock.mock.calls[0]?.[2];
+      expect(passedOpts?.apiKey).toBe("caller-provided-key");
+    });
+
+    it("returns inner stream function unwrapped when no provider config is present", () => {
+      resolveEnvApiKeyMock.mockReturnValue(null);
+      const provider = registerProvider();
+      const streamFn = provider.createStreamFn?.({
+        config: {},
+        model: { id: "test", provider: "ollama", api: "ollama" },
+      });
+      // No provider config means no apiKey — returns inner fn directly
+      expect(streamFn).toBe(innerStreamFnMock);
+    });
   });
 });
