@@ -811,7 +811,7 @@ export function createAgentEventHandler({
       }
       if (!isAborted && evt.stream === "assistant" && typeof evt.data?.text === "string") {
         emitChatDelta(sessionKey, clientRunId, evt.runId, evt.seq, evt.data.text, evt.data.delta);
-      } else if (!isAborted && (lifecyclePhase === "end" || lifecyclePhase === "error")) {
+      } else if (!isAborted && lifecyclePhase === "end") {
         const evtStopReason =
           typeof evt.data?.stopReason === "string" ? evt.data.stopReason : undefined;
         if (chatLink) {
@@ -825,7 +825,7 @@ export function createAgentEventHandler({
             finished.clientRunId,
             evt.runId,
             evt.seq,
-            lifecyclePhase === "error" ? "error" : "done",
+            "done",
             evt.data?.error,
             evtStopReason,
           );
@@ -835,10 +835,24 @@ export function createAgentEventHandler({
             eventRunId,
             evt.runId,
             evt.seq,
-            lifecyclePhase === "error" ? "error" : "done",
+            "done",
             evt.data?.error,
             evtStopReason,
           );
+        }
+      } else if (!isAborted && lifecyclePhase === "error") {
+        // Per-attempt failure: reset the streaming buffer so a fallback attempt
+        // starts from a clean state. The terminal state: "error" event is sent
+        // by broadcastChatError when the entire command fails, so we don't
+        // broadcast here — doing so would cause the TUI to terminate the run
+        // and wipe the chat log before the fallback has a chance to complete.
+        chatRunState.buffers.delete(clientRunId);
+        chatRunState.deltaSentAt.delete(clientRunId);
+        chatRunState.deltaLastBroadcastLen.delete(clientRunId);
+        if (chatLink) {
+          // For registry-tracked runs, discard the stale entry so it does not
+          // block future runs on the same session.
+          chatRunState.registry.remove(evt.runId, clientRunId, sessionKey);
         }
       } else if (isAborted && (lifecyclePhase === "end" || lifecyclePhase === "error")) {
         chatRunState.abortedRuns.delete(clientRunId);
@@ -851,11 +865,16 @@ export function createAgentEventHandler({
       }
     }
 
-    if (lifecyclePhase === "end" || lifecyclePhase === "error") {
+    if (lifecyclePhase === "end") {
       toolEventRecipients.markFinal(evt.runId);
       clearAgentRunContext(evt.runId);
       agentRunSeq.delete(evt.runId);
       agentRunSeq.delete(clientRunId);
+    } else if (lifecyclePhase === "error") {
+      // Keep run context alive so fallback attempts can resolve the session key.
+      // clearAgentRunContext is called from agent-command.ts's finally block
+      // once all attempts (including fallbacks) complete.
+      toolEventRecipients.markFinal(evt.runId);
     }
 
     if (
