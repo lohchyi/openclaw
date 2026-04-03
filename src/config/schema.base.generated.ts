@@ -19314,6 +19314,23 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
+          configBackup: {
+            type: "object",
+            properties: {
+              enabled: {
+                type: "boolean",
+              },
+              keepBackups: {
+                type: "integer",
+                exclusiveMinimum: 0,
+                maximum: 9007199254740991,
+              },
+              autoRollback: {
+                type: "boolean",
+              },
+            },
+            additionalProperties: false,
+          },
         },
         additionalProperties: false,
       },

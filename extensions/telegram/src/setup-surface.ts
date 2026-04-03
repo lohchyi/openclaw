@@ -103,9 +103,7 @@ const dmPolicy: ChannelSetupDmPolicy = {
       accountId: resolvedAccountId,
       patch: {
         dmPolicy: policy,
-        ...(policy === "open"
-          ? { allowFrom: addWildcardAllowFrom(merged.allowFrom) }
-          : {}),
+        ...(policy === "open" ? { allowFrom: addWildcardAllowFrom(merged.allowFrom) } : {}),
       },
     });
   },
