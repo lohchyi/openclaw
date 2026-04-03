@@ -10,6 +10,7 @@ import type { ResolvedTimeFormat } from "./date-time.js";
 import type { EmbeddedContextFile } from "./pi-embedded-helpers.js";
 import type { EmbeddedSandboxInfo } from "./pi-embedded-runner/types.js";
 import { sanitizeForPromptLiteral } from "./sanitize-for-prompt.js";
+import { applyModelPatches } from "./model-patches.js";
 
 /**
  * Controls which hardcoded sections are included in the system prompt.
@@ -679,7 +680,9 @@ export function buildAgentSystemPrompt(params: {
     `Reasoning: ${reasoningLevel} (hidden unless on/stream). Toggle /reasoning; /status shows Reasoning when enabled.`,
   );
 
-  return lines.filter(Boolean).join("\n");
+  const assembled = lines.filter(Boolean).join("\n");
+  const modelName = params.runtimeInfo?.model ?? params.runtimeInfo?.defaultModel ?? "";
+  return applyModelPatches(assembled, modelName);
 }
 
 export function buildRuntimeLine(
