@@ -36,6 +36,8 @@ export type TaskRegistryMaintenanceSummary = {
   pruned: number;
 };
 
+type TaskBackingEvidence = "present" | "missing" | "unknown";
+
 function findSessionEntryByKey(store: Record<string, unknown>, sessionKey: string): unknown {
   const direct = store[sessionKey];
   if (direct) {
@@ -63,27 +65,34 @@ function hasLostGraceExpired(task: TaskRecord, now: number): boolean {
   return now - referenceAt >= TASK_RECONCILE_GRACE_MS;
 }
 
-function hasBackingSession(task: TaskRecord): boolean {
+function resolveMissingChildSessionEvidence(task: TaskRecord): TaskBackingEvidence {
+  if (task.runtime === "cron" || task.runtime === "cli") {
+    return "missing";
+  }
+  return "unknown";
+}
+
+function resolveBackingEvidence(task: TaskRecord): TaskBackingEvidence {
   const childSessionKey = task.childSessionKey?.trim();
   if (!childSessionKey) {
-    return true;
+    return resolveMissingChildSessionEvidence(task);
   }
   if (task.runtime === "acp") {
     const acpEntry = readAcpSessionEntry({
       sessionKey: childSessionKey,
     });
     if (!acpEntry || acpEntry.storeReadFailed) {
-      return true;
+      return "unknown";
     }
-    return Boolean(acpEntry.entry);
+    return acpEntry.entry ? "present" : "missing";
   }
-  if (task.runtime === "subagent" || task.runtime === "cli") {
+  if (task.runtime === "subagent" || task.runtime === "cli" || task.runtime === "cron") {
     const agentId = parseAgentSessionKey(childSessionKey)?.agentId;
     const storePath = resolveStorePath(undefined, { agentId });
     const store = loadSessionStore(storePath);
-    return Boolean(findSessionEntryByKey(store, childSessionKey));
+    return findSessionEntryByKey(store, childSessionKey) ? "present" : "missing";
   }
-  return true;
+  return "unknown";
 }
 
 function shouldMarkLost(task: TaskRecord, now: number): boolean {
@@ -93,7 +102,7 @@ function shouldMarkLost(task: TaskRecord, now: number): boolean {
   if (!hasLostGraceExpired(task, now)) {
     return false;
   }
-  return !hasBackingSession(task);
+  return resolveBackingEvidence(task) === "missing";
 }
 
 function shouldPruneTerminalTask(task: TaskRecord, now: number): boolean {
