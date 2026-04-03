@@ -196,16 +196,26 @@ describe("matrixMessageActions", () => {
       },
     } as CoreConfig;
 
-    const assistantActions =
-      matrixMessageActions.describeMessageTool!({
-        cfg,
-        accountId: "assistant",
-      } as never).actions;
-    const opsActions =
-      matrixMessageActions.describeMessageTool!({
-        cfg,
-        accountId: "ops",
-      } as never).actions;
+    const describeMessageTool = matrixMessageActions.describeMessageTool;
+    if (!describeMessageTool) {
+      throw new Error("matrix message action discovery is unavailable");
+    }
+
+    const assistantDiscovery = describeMessageTool({
+      cfg,
+      accountId: "assistant",
+    } as never);
+    const opsDiscovery = describeMessageTool({
+      cfg,
+      accountId: "ops",
+    } as never);
+
+    if (!assistantDiscovery || !opsDiscovery) {
+      throw new Error("matrix action discovery returned null");
+    }
+
+    const assistantActions = assistantDiscovery.actions;
+    const opsActions = opsDiscovery.actions;
 
     expect(assistantActions).not.toContain("react");
     expect(assistantActions).not.toContain("reactions");
