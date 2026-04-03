@@ -294,7 +294,7 @@ function makeFakeSdk() {
 }
 
 describe("createMSTeamsApp – secret credentials", () => {
-  it("passes clientId, clientSecret, tenantId to sdk.App", () => {
+  it("passes clientId, clientSecret, tenantId to sdk.App", async () => {
     const { sdk, appInstances } = makeFakeSdk();
     const creds: MSTeamsSecretCredentials = {
       type: "secret",
@@ -302,9 +302,9 @@ describe("createMSTeamsApp – secret credentials", () => {
       appPassword: "my-secret",
       tenantId: "my-tenant",
     };
-    const app = createMSTeamsApp(creds, sdk);
+    const app = await createMSTeamsApp(creds, sdk);
     expect(app).toBeDefined();
-    expect(appInstances[0]).toEqual({
+    expect(appInstances[0]).toMatchObject({
       clientId: "my-app-id",
       clientSecret: "my-secret",
       tenantId: "my-tenant",
@@ -328,7 +328,7 @@ describe("createMSTeamsApp – federated certificate credentials", () => {
       certificatePath: "/certs/bot.pem",
       certificateThumbprint: "AABB1122",
     };
-    createMSTeamsApp(creds, sdk);
+    await createMSTeamsApp(creds, sdk);
     expect(fs.readFileSync).toHaveBeenCalledWith("/certs/bot.pem", "utf-8");
     expect(appInstances[0]).toMatchObject({
       clientId: "fed-app-id",
@@ -341,7 +341,7 @@ describe("createMSTeamsApp – federated certificate credentials", () => {
     expect(token).toBe("mock-managed-token");
   });
 
-  it("wraps readFileSync errors with descriptive message", () => {
+  it("wraps readFileSync errors with descriptive message", async () => {
     vi.mocked(fs.readFileSync).mockImplementation(() => {
       throw new Error("ENOENT: no such file or directory");
     });
@@ -352,19 +352,21 @@ describe("createMSTeamsApp – federated certificate credentials", () => {
       tenantId: "fed-tenant",
       certificatePath: "/missing/cert.pem",
     };
-    expect(() => createMSTeamsApp(creds, sdk)).toThrow(
+    await expect(async () => await createMSTeamsApp(creds, sdk)).rejects.toThrow(
       /Failed to read certificate file at '\/missing\/cert\.pem'/,
     );
   });
 
-  it("throws when federated but no certificatePath and no managedIdentity", () => {
+  it("throws when federated but no certificatePath and no managedIdentity", async () => {
     const { sdk } = makeFakeSdk();
     const creds: MSTeamsFederatedCredentials = {
       type: "federated",
       appId: "fed-app-id",
       tenantId: "fed-tenant",
     };
-    expect(() => createMSTeamsApp(creds, sdk)).toThrow(/certificate path or managed identity/i);
+    await expect(async () => await createMSTeamsApp(creds, sdk)).rejects.toThrow(
+      /certificate path or managed identity/i,
+    );
   });
 });
 
@@ -378,7 +380,7 @@ describe("createMSTeamsApp – federated managed identity", () => {
       useManagedIdentity: true,
       managedIdentityClientId: "mi-client-id",
     };
-    createMSTeamsApp(creds, sdk);
+    await createMSTeamsApp(creds, sdk);
     expect(appInstances[0]).toMatchObject({ clientId: "mi-app-id", tenantId: "mi-tenant" });
     expect(typeof appInstances[0].token).toBe("function");
     const token = await (appInstances[0].token as (scope: string) => Promise<string>)(
@@ -395,7 +397,7 @@ describe("createMSTeamsApp – federated managed identity", () => {
       tenantId: "mi-tenant",
       useManagedIdentity: true,
     };
-    createMSTeamsApp(creds, sdk);
+    await createMSTeamsApp(creds, sdk);
     expect(typeof appInstances[0].token).toBe("function");
     const token = await (appInstances[0].token as (scope: string) => Promise<string>)(
       "https://api.botframework.com/.default",
@@ -412,7 +414,7 @@ describe("createMSTeamsApp – federated managed identity", () => {
       tenantId: "mi-tenant",
       useManagedIdentity: true,
     };
-    createMSTeamsApp(creds, sdk);
+    await createMSTeamsApp(creds, sdk);
     const tokenFn = appInstances[0].token as (scope: string) => Promise<string>;
     await expect(tokenFn("https://api.botframework.com/.default")).rejects.toThrow(
       /failed to acquire token/i,
