@@ -94,13 +94,15 @@ export function extractGeminiCliCredentials(): { clientId: string; clientSecret:
         break;
       }
 
-      // Check for bundled gemini-cli
+      // Check for bundled gemini-cli.
+      // The npm version of gemini-cli uses a bundled structure where credentials
+      // are located in hashed chunk files (e.g., bundle/chunk-XXXX.js).
       if (!content) {
         const bundleDir = join(geminiCliDir, "bundle");
         if (credentialFs.existsSync(bundleDir)) {
           try {
             for (const entry of credentialFs.readdirSync(bundleDir, { withFileTypes: true })) {
-              if (entry.isFile() && entry.name.endsWith(".js")) {
+              if (entry.isFile() && entry.name.startsWith("chunk-") && entry.name.endsWith(".js")) {
                 const p = join(bundleDir, entry.name);
                 const c = credentialFs.readFileSync(p, "utf8");
                 if (c.includes(".apps.googleusercontent.com") && c.includes("GOCSPX-")) {
