@@ -11,6 +11,23 @@ export type AuthProfileConfig = {
   displayName?: string;
 };
 
+/**
+ * Retry counts keyed by normalized failover reason names.
+ *
+ * Property names intentionally use snake_case to match failover reason IDs
+ * emitted by the runtime classifier (e.g. "rate_limit", "auth_failure").
+ */
+export type FailoverRetriesConfig = {
+  /** Default retry count for rate_limit and overloaded errors. Default: 0. */
+  default?: number;
+  /** Retry count for rate_limit errors. Defaults to `default` (or 0 when unset). */
+  rate_limit?: number;
+  /** Retry count for overloaded errors. Defaults to `default` (or 0 when unset). */
+  overloaded?: number;
+  /** Retry count for auth failures. Default: 0 (no retry). */
+  auth_failure?: number;
+};
+
 export type AuthConfig = {
   profiles?: Record<string, AuthProfileConfig>;
   order?: Record<string, string[]>;
@@ -21,6 +38,10 @@ export type AuthConfig = {
     billingBackoffHoursByProvider?: Record<string, number>;
     /** Billing backoff cap (hours). Default: 24. */
     billingMaxHours?: number;
+    /** Default rate-limit backoff (minutes). Default: 0.5 (30 seconds). */
+    rateLimitBackoffMinutes?: number;
+    /** Rate-limit backoff cap (hours). Default: 0.083 (5 minutes). */
+    rateLimitMaxHours?: number;
     /**
      * Failure window for backoff counters (hours). If no failures occur within
      * this window, counters reset. Default: 24.
@@ -42,4 +63,6 @@ export type AuthConfig = {
      */
     rateLimitedProfileRotations?: number;
   };
+  /** Default retry settings for rate_limit and overloaded errors. */
+  retries?: FailoverRetriesConfig;
 };
