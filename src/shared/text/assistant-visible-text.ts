@@ -62,10 +62,15 @@ function scoreSuspiciousPreamble(text: string): number {
     .map((line) => line.trim())
     .filter(Boolean)
     .slice(0, 8);
+  let suspiciousLineCount = 0;
   for (const line of lines) {
     if (SUSPICIOUS_LINE_RE.test(line)) {
+      suspiciousLineCount += 1;
       score += 1;
     }
+  }
+  if (suspiciousLineCount >= 2) {
+    score += 1;
   }
   return score;
 }
@@ -94,7 +99,7 @@ function stripLeakedReasoningPreamble(text: string): string {
   for (let i = 1; i < Math.min(paragraphCandidates.length, 5); i += 1) {
     const prefix = paragraphCandidates.slice(0, i).join("\n\n");
     const suffix = paragraphCandidates.slice(i).join("\n\n").trimStart();
-    if (scoreSuspiciousPreamble(prefix) >= 2 && looksUserFacingStart(suffix)) {
+    if (scoreSuspiciousPreamble(prefix) >= 3 && looksUserFacingStart(suffix)) {
       return suffix;
     }
   }

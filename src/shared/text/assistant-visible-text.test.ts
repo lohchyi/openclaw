@@ -116,6 +116,15 @@ describe("stripAssistantInternalScaffolding", () => {
       input: "I'm frustrated, but I can still help.",
       expected: undefined,
     },
+    {
+      name: "keeps ordinary multi-paragraph replies with mild meta phrasing",
+      input: [
+        "For the record, the quick patch helped.",
+        "",
+        "We should still harden the outbound cleaner before send.",
+      ].join("\n"),
+      expected: undefined,
+    },
   ] as const)("$name", ({ input, expected }) => {
     if (expected === undefined) {
       expectLiteralVisibleText(input);
