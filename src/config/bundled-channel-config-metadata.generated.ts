@@ -10206,6 +10206,9 @@ export const GENERATED_BUNDLED_CHANNEL_CONFIG_METADATA = [
         requireMention: {
           type: "boolean",
         },
+        requireMentionInThreads: {
+          type: "boolean",
+        },
         groupPolicy: {
           default: "allowlist",
           type: "string",
@@ -10539,6 +10542,9 @@ export const GENERATED_BUNDLED_CHANNEL_CONFIG_METADATA = [
                 type: "boolean",
               },
               requireMention: {
+                type: "boolean",
+              },
+              requireMentionInThreads: {
                 type: "boolean",
               },
               tools: {
@@ -11053,6 +11059,9 @@ export const GENERATED_BUNDLED_CHANNEL_CONFIG_METADATA = [
               requireMention: {
                 type: "boolean",
               },
+              requireMentionInThreads: {
+                type: "boolean",
+              },
               groupPolicy: {
                 type: "string",
                 enum: ["open", "disabled", "allowlist"],
@@ -11385,6 +11394,9 @@ export const GENERATED_BUNDLED_CHANNEL_CONFIG_METADATA = [
                       type: "boolean",
                     },
                     requireMention: {
+                      type: "boolean",
+                    },
+                    requireMentionInThreads: {
                       type: "boolean",
                     },
                     tools: {
