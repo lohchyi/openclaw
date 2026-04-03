@@ -61,6 +61,35 @@ describe("printCronList", () => {
     expect(logs.some((line) => line.includes("test-job-id"))).toBe(true);
   });
 
+  it("handles job with undefined name from persisted legacy data", () => {
+    const { logs, runtime } = createRuntimeLogCapture();
+    const job = createBaseJob({ id: "missing-name-job", name: undefined as unknown as string });
+
+    expect(() => printCronList([job], runtime)).not.toThrow();
+    expect(logs.some((line) => line.includes("missing-name-job"))).toBe(true);
+  });
+
+  it("handles job with undefined id from persisted legacy data", () => {
+    const { logs, runtime } = createRuntimeLogCapture();
+    const job = createBaseJob({ id: undefined as unknown as string, name: "Missing ID" });
+
+    expect(() => printCronList([job], runtime)).not.toThrow();
+    expect(logs.some((line) => line.includes("Missing ID"))).toBe(true);
+    expect(logs.some((line) => line.includes("-"))).toBe(true);
+  });
+
+  it("handles job with undefined payload from persisted legacy data", () => {
+    const { logs, runtime } = createRuntimeLogCapture();
+    const job = createBaseJob({
+      id: "missing-payload-job",
+      payload: undefined as unknown as CronJob["payload"],
+    });
+
+    expect(() => printCronList([job], runtime)).not.toThrow();
+    expect(logs.some((line) => line.includes("missing-payload-job"))).toBe(true);
+    expect(logs.some((line) => line.includes("-"))).toBe(true);
+  });
+
   it("handles job with defined sessionTarget", () => {
     const { logs, runtime } = createRuntimeLogCapture();
     const jobWithTarget = createBaseJob({
