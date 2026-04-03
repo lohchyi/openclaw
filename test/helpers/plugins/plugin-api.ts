@@ -32,6 +32,7 @@ export function createTestPluginApi(api: TestPluginApiInput): OpenClawPluginApi 
     registerMemoryFlushPlan() {},
     registerMemoryRuntime() {},
     registerMemoryEmbeddingProvider() {},
+    executeTool: () => Promise.resolve(undefined),
     resolvePath(input: string) {
       return input;
     },
