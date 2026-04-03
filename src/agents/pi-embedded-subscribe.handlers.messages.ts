@@ -268,6 +268,10 @@ export function handleMessageUpdate(
       } else if (ctx.state.deltaBuffer.startsWith(content)) {
         chunk = "";
       } else if (!ctx.state.deltaBuffer.includes(content)) {
+        // Fallback: If the content is completely novel (not a prefix and not already inside),
+        // we append it. Note: This heuristic drops overlapping content that spans the start boundary
+        // to prevent doubling, at the intentional risk of truncating valid suffixes if they
+        // happen to partially overlap the end of the buffer.
         chunk = content;
       }
     }
