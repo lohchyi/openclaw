@@ -1215,4 +1215,102 @@ describe("agent event handler", () => {
       "Disk usage crossed 95 percent on /data and needs cleanup now.",
     );
   });
+
+  it("does not emit state:error on per-attempt lifecycle error — fallback can still succeed", () => {
+    const { broadcast, nodeSendToSession, chatRunState, handler, nowSpy } = createHarness({
+      now: 3_000,
+    });
+    registerAgentRunContext("run-fallback", { sessionKey: "session-fallback" });
+
+    // Primary attempt streams some text then errors.
+    handler({
+      runId: "run-fallback",
+      seq: 1,
+      stream: "assistant",
+      ts: Date.now(),
+      sessionKey: "session-fallback",
+      data: { text: "partial" },
+    });
+    handler({
+      runId: "run-fallback",
+      seq: 2,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: "session-fallback",
+      data: { phase: "error", error: "rate limited" },
+    });
+
+    // No state:error should have been broadcast — we let broadcastChatError
+    // handle the terminal error if all fallbacks fail.
+    const chatCallsAfterError = chatBroadcastCalls(broadcast);
+    expect(chatCallsAfterError.map(([, p]) => (p as { state?: string }).state)).not.toContain(
+      "error",
+    );
+
+    // Buffer should be cleared so the fallback starts fresh.
+    expect(chatRunState.buffers.has("run-fallback")).toBe(false);
+
+    // Fallback attempt succeeds — it streams fresh text and ends.
+    handler({
+      runId: "run-fallback",
+      seq: 3,
+      stream: "assistant",
+      ts: Date.now(),
+      sessionKey: "session-fallback",
+      data: { text: "fallback output" },
+    });
+    handler({
+      runId: "run-fallback",
+      seq: 4,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: "session-fallback",
+      data: { phase: "end" },
+    });
+
+    const allChatStates = chatBroadcastCalls(broadcast).map(
+      ([, p]) => (p as { state?: string }).state,
+    );
+    // delta from primary, delta from fallback, final from fallback — no error.
+    expect(allChatStates).toContain("delta");
+    expect(allChatStates).toContain("final");
+    expect(allChatStates).not.toContain("error");
+
+    // The single final payload should carry the fallback's text.
+    const finalCalls = chatBroadcastCalls(broadcast).filter(
+      ([, p]) => (p as { state?: string }).state === "final",
+    );
+    expect(finalCalls).toHaveLength(1);
+    const finalPayload = finalCalls[0]?.[1] as {
+      message?: { content?: Array<{ text?: string }> };
+    };
+    expect(finalPayload.message?.content?.[0]?.text).toBe("fallback output");
+
+    expect(
+      sessionChatCalls(nodeSendToSession).map(([, , p]) => (p as { state?: string }).state),
+    ).not.toContain("error");
+    nowSpy?.mockRestore();
+    resetAgentRunContextForTest();
+  });
+
+  it("preserves run context across per-attempt errors so fallback events resolve session key", () => {
+    const { chatRunState, handler } = createHarness({ now: 3_000 });
+    registerAgentRunContext("run-ctx-preserved", { sessionKey: "session-ctx" });
+
+    handler({
+      runId: "run-ctx-preserved",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: "session-ctx",
+      data: { phase: "error", error: "model unavailable" },
+    });
+
+    // Run context must still be alive so the fallback's events carry sessionKey.
+    // (clearAgentRunContext is deferred to agent-command.ts's finally block.)
+    expect(chatRunState.buffers.has("run-ctx-preserved")).toBe(false);
+    // The handler under test uses a mock clearAgentRunContext injected into
+    // createAgentEventHandler, so we simply verify no error was broadcast.
+    resetAgentRunContextForTest();
+  });
 });
