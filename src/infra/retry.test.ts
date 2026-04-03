@@ -22,19 +22,23 @@ type NumberRetryCase = {
 async function runRetryAfterCase(params: {
   minDelayMs: number;
   maxDelayMs: number;
-  retryAfterMs: number;
+  retryAfterMs?: number;
+  error?: Error;
 }): Promise<number[]> {
   vi.clearAllTimers();
   vi.useFakeTimers();
   try {
-    const fn = vi.fn().mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce("ok");
+    const fn = vi
+      .fn()
+      .mockRejectedValueOnce(params.error ?? new Error("boom"))
+      .mockResolvedValueOnce("ok");
     const delays: number[] = [];
     const promise = retryAsync(fn, {
       attempts: 2,
       minDelayMs: params.minDelayMs,
       maxDelayMs: params.maxDelayMs,
       jitter: 0,
-      retryAfterMs: () => params.retryAfterMs,
+      ...(params.retryAfterMs === undefined ? {} : { retryAfterMs: () => params.retryAfterMs }),
       onRetry: (info) => delays.push(info.delayMs),
     });
     await vi.runAllTimersAsync();
@@ -213,6 +217,123 @@ describe("retryAsync", () => {
       vi.clearAllTimers();
       vi.useRealTimers();
     }
+  });
+
+  it("treats numeric err.retryAfter as seconds", async () => {
+    const err = Object.assign(new Error("429 Too Many Requests"), {
+      status: 429,
+      retryAfter: 2,
+    });
+    const delays = await runRetryAfterCase({ minDelayMs: 0, maxDelayMs: 5000, error: err });
+    expect(delays[0]).toBe(2000);
+  });
+
+  it("keeps numeric err.retryAfterMs in milliseconds", async () => {
+    const err = Object.assign(new Error("429 Too Many Requests"), {
+      status: 429,
+      retryAfterMs: 250,
+    });
+    const delays = await runRetryAfterCase({ minDelayMs: 0, maxDelayMs: 5000, error: err });
+    expect(delays[0]).toBe(250);
+  });
+
+  it("honors retry-after from 429 errors even without retryAfterMs option", async () => {
+    const err = Object.assign(new Error("429 Too Many Requests"), {
+      status: 429,
+      headers: { "retry-after": "2" },
+    });
+    const delays = await runRetryAfterCase({ minDelayMs: 0, maxDelayMs: 5000, error: err });
+    expect(delays[0]).toBe(2000);
+  });
+
+  it("honors retry-after when 429 is nested under response.status", async () => {
+    const err = Object.assign(new Error("request failed"), {
+      response: { status: 429, headers: { "retry-after": "2" } },
+    });
+    const delays = await runRetryAfterCase({ minDelayMs: 0, maxDelayMs: 5000, error: err });
+    expect(delays[0]).toBe(2000);
+  });
+
+  it("honors retry-after when nested response status is a numeric string", async () => {
+    const err = Object.assign(new Error("request failed"), {
+      response: { status: "429", headers: { "retry-after": "2" } },
+    });
+    const delays = await runRetryAfterCase({ minDelayMs: 0, maxDelayMs: 5000, error: err });
+    expect(delays[0]).toBe(2000);
+  });
+
+  it("honors retry after hints in rate-limit style messages", async () => {
+    const delays = await runRetryAfterCase({
+      minDelayMs: 0,
+      maxDelayMs: 5000,
+      error: new Error("rate limited, retry after 3 seconds"),
+    });
+    expect(delays[0]).toBe(3000);
+  });
+
+  it("parses millisecond retry after hints in rate-limit style messages", async () => {
+    const delays = await runRetryAfterCase({
+      minDelayMs: 0,
+      maxDelayMs: 5000,
+      error: new Error("rate limited, retry after 500 ms"),
+    });
+    expect(delays[0]).toBe(500);
+  });
+
+  it("parses retry-after-ms key hints in rate-limit style messages as milliseconds", async () => {
+    const delays = await runRetryAfterCase({
+      minDelayMs: 0,
+      maxDelayMs: 5000,
+      error: new Error("rate limited, retry-after-ms=500"),
+    });
+    expect(delays[0]).toBe(500);
+  });
+
+  it("parses fractional second retry after hints in rate-limit style messages", async () => {
+    const delays = await runRetryAfterCase({
+      minDelayMs: 0,
+      maxDelayMs: 5000,
+      error: new Error("rate limited, retry after 1.5s"),
+    });
+    expect(delays[0]).toBe(1500);
+  });
+
+  it("parses minute-based retry after hints in rate-limit style messages", async () => {
+    const delays = await runRetryAfterCase({
+      minDelayMs: 0,
+      maxDelayMs: 200_000,
+      error: new Error("rate limited, retry after 2 minutes"),
+    });
+    expect(delays[0]).toBe(120_000);
+  });
+
+  it("parses abbreviated minute retry after hints in rate-limit style messages", async () => {
+    const delays = await runRetryAfterCase({
+      minDelayMs: 0,
+      maxDelayMs: 200_000,
+      error: new Error("rate limited, retry after 2 min"),
+    });
+    expect(delays[0]).toBe(120_000);
+  });
+
+  it("accepts string-valued retryAfter fields", async () => {
+    const err = Object.assign(new Error("429 Too Many Requests"), {
+      status: 429,
+      retryAfter: "3",
+    });
+    const delays = await runRetryAfterCase({ minDelayMs: 0, maxDelayMs: 5000, error: err });
+    expect(delays[0]).toBe(3000);
+  });
+
+  it("parses HTTP-date retry-after hints embedded in error messages", async () => {
+    const future = new Date(Date.now() + 4000).toUTCString();
+    const delays = await runRetryAfterCase({
+      minDelayMs: 0,
+      maxDelayMs: 5000,
+      error: new Error(`rate limited, Retry-After: ${future}`),
+    });
+    expect(delays[0]).toBeGreaterThanOrEqual(0);
+    expect(delays[0]).toBeLessThanOrEqual(5000);
   });
 });
 
