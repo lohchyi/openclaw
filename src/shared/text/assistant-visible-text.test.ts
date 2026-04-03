@@ -92,6 +92,30 @@ describe("stripAssistantInternalScaffolding", () => {
       input: "Use `<relevant-memories>example</relevant-memories>` literally.",
       expected: undefined,
     },
+    {
+      name: "strips suspicious planning preamble before visible reply",
+      input: [
+        "Let me keep this short.",
+        "I need to answer directly.",
+        "",
+        "You're right. We should add the outbound cleaner.",
+      ].join("\n"),
+      expected: "You're right. We should add the outbound cleaner.",
+    },
+    {
+      name: "strips cjk reasoning lead-in before visible reply",
+      input: [
+        "我先想一下这个问题。",
+        "Cybera said the post-send filter is the right seam.",
+        "You're right. We should patch the send path.",
+      ].join("\n"),
+      expected: "You're right. We should patch the send path.",
+    },
+    {
+      name: "keeps legitimate self-referential reply text",
+      input: "I'm frustrated, but I can still help.",
+      expected: undefined,
+    },
   ] as const)("$name", ({ input, expected }) => {
     if (expected === undefined) {
       expectLiteralVisibleText(input);

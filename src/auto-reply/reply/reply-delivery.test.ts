@@ -124,6 +124,23 @@ describe("createBlockReplyDeliveryHandler", () => {
     });
   });
 
+  it("strips leaked reasoning preamble from final reply text", () => {
+    const normalized = normalizeReplyPayloadDirectives({
+      payload: {
+        text: [
+          "Let me keep this short.",
+          "I need to answer directly.",
+          "",
+          "You're right. We should patch the outbound send path.",
+        ].join("\n"),
+      },
+      trimLeadingWhitespace: true,
+      parseMode: "auto",
+    });
+
+    expect(normalized.payload.text).toBe("You're right. We should patch the outbound send path.");
+  });
+
   it("passes normalized media block replies through media path normalization", async () => {
     const blockReplyPipeline = {
       enqueue: vi.fn(),
