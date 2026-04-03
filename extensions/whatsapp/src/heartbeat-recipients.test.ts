@@ -43,15 +43,31 @@ describe("resolveWhatsAppHeartbeatRecipients", () => {
     vi.resetModules();
     loadSessionStoreMock.mockReset();
     readChannelAllowFromStoreSyncMock.mockReset();
-    vi.doMock("../../../src/config/sessions/store-summary.js", () => ({
-      loadSessionStoreSummary: loadSessionStoreMock,
-    }));
-    vi.doMock("../../../src/config/sessions/paths.js", () => ({
-      resolveStorePath: vi.fn(() => "/tmp/test-sessions.json"),
-    }));
-    vi.doMock("../../../src/pairing/pairing-store.js", () => ({
-      readChannelAllowFromStoreSync: readChannelAllowFromStoreSyncMock,
-    }));
+    vi.doMock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("openclaw/plugin-sdk/config-runtime")>();
+      return {
+        ...actual,
+        loadSessionStore: loadSessionStoreMock,
+        resolveStorePath: vi.fn(() => "/tmp/test-sessions.json"),
+      };
+    });
+    vi.doMock("openclaw/plugin-sdk/channel-pairing", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("openclaw/plugin-sdk/channel-pairing")>();
+      return {
+        ...actual,
+        readChannelAllowFromStoreSync: readChannelAllowFromStoreSyncMock,
+      };
+    });
+    vi.doMock("openclaw/plugin-sdk/channel-targets", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("openclaw/plugin-sdk/channel-targets")>();
+      return {
+        ...actual,
+        normalizeChannelId: (value?: string | null) => {
+          const trimmed = value?.trim().toLowerCase();
+          return trimmed ? (trimmed as "whatsapp") : null;
+        },
+      };
+    });
     ({ resolveWhatsAppHeartbeatRecipients } = await import("./runtime-api.js"));
     setAllowFromStore([]);
   });
@@ -138,5 +154,38 @@ describe("resolveWhatsAppHeartbeatRecipients", () => {
       channels: { whatsapp: { allowFrom: ["*", "+15550000009"] } as never },
     });
     expect(result).toEqual({ recipients: ["+15550000009"], source: "allowFrom" });
+  });
+
+  it("uses the requested account allowFrom config and pairing store", () => {
+    setSessionStore({
+      a: { lastChannel: "whatsapp", lastTo: "+15550000077", updatedAt: 2, sessionId: "a" },
+    });
+    setAllowFromStore(["+15550000002"]);
+
+    const result = resolveWith(
+      {
+        channels: {
+          whatsapp: {
+            allowFrom: ["+15550000001"],
+            accounts: {
+              work: {
+                allowFrom: ["+15550000003"],
+              },
+            },
+          } as never,
+        },
+      },
+      { accountId: "work" },
+    );
+
+    expect(readChannelAllowFromStoreSyncMock).toHaveBeenCalledWith(
+      "whatsapp",
+      process.env,
+      "work",
+    );
+    expect(result).toEqual({
+      recipients: ["+15550000003", "+15550000002"],
+      source: "allowFrom",
+    });
   });
 });
