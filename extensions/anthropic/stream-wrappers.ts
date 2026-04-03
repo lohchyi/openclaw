@@ -161,7 +161,7 @@ export function createAnthropicFastModeWrapper(
   const underlying = baseStreamFn ?? streamSimple;
   const serviceTier = resolveAnthropicFastServiceTier(enabled);
   return (model, context, options) => {
-    if (!allowsAnthropicServiceTier(model)) {
+    if (!allowsAnthropicServiceTier(model) || isAnthropicOAuthApiKey(options?.apiKey)) {
       return underlying(model, context, options);
     }
 
@@ -179,7 +179,7 @@ export function createAnthropicServiceTierWrapper(
 ): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   return (model, context, options) => {
-    if (!allowsAnthropicServiceTier(model)) {
+    if (!allowsAnthropicServiceTier(model) || isAnthropicOAuthApiKey(options?.apiKey)) {
       return underlying(model, context, options);
     }
 
