@@ -143,7 +143,14 @@ enum HostEnvSecurityPolicy {
         "BUNDLE_GEMFILE",
         "COMPOSER_HOME",
         "XDG_CONFIG_HOME",
-        "AWS_CONFIG_FILE"
+        "AWS_CONFIG_FILE",
+        "KUBECONFIG",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "AWS_SHARED_CREDENTIALS_FILE",
+        "AWS_WEB_IDENTITY_TOKEN_FILE",
+        "AZURE_AUTH_LOCATION",
+        "CARGO_HOME",
+        "HELM_HOME"
     ]
 
     static let blockedOverridePrefixes: [String] = [
