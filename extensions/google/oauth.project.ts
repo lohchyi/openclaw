@@ -106,7 +106,7 @@ async function discoverProject(accessToken: string): Promise<string> {
     Authorization: `Bearer ${accessToken}`,
     "Content-Type": "application/json",
     "User-Agent": "google-cloud-sdk vscode_cloudshelleditor/0.1",
-    "X-Goog-Api-Client": "gl-node/22.17.0",
+    "X-Goog-Api-Client": `gl-node/${process.versions.node}`,
     "Client-Metadata": JSON.stringify(metadata),
   };
 
