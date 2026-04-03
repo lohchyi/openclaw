@@ -121,4 +121,11 @@ export type MSTeamsConfig = {
   healthMonitor?: ChannelHealthMonitorConfig;
   /** Outbound response prefix override for this channel/account. */
   responsePrefix?: string;
+  /** Delegated auth settings for user-scoped Graph API actions (e.g., reactions). */
+  delegatedAuth?: {
+    /** Enable delegated auth (user sign-in for Graph actions that need user scope). */
+    enabled?: boolean;
+    /** Additional scopes to request during OAuth consent. */
+    scopes?: string[];
+  };
 };

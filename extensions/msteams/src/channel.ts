@@ -118,15 +118,15 @@ function describeMSTeamsMessageTool({
 }: Parameters<
   NonNullable<ChannelMessageActionAdapter["describeMessageTool"]>
 >[0]): ChannelMessageToolDiscovery {
-  const enabled =
-    cfg.channels?.msteams?.enabled !== false &&
-    Boolean(resolveMSTeamsCredentials(cfg.channels?.msteams));
+  const msteamsCfg = cfg.channels?.msteams;
+  const enabled = msteamsCfg?.enabled !== false && Boolean(resolveMSTeamsCredentials(msteamsCfg));
+  const delegatedEnabled = msteamsCfg?.delegatedAuth?.enabled === true;
+  const actions: ChannelMessageActionName[] = enabled ? ["poll", "reactions"] : [];
+  if (enabled && delegatedEnabled) {
+    actions.push("react");
+  }
   return {
-    // "react" is omitted: setReaction/unsetReaction require Delegated permissions,
-    // but the bot authenticates with Application credentials (client_credentials flow).
-    // Re-enable "react" here once delegated-auth support is available.
-    // "reactions" (list) is read-only (GET) and works with Application auth.
-    actions: enabled ? (["poll", "reactions"] satisfies ChannelMessageActionName[]) : [],
+    actions,
     capabilities: enabled ? ["cards"] : [],
     schema: enabled
       ? {
