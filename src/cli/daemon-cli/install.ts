@@ -14,6 +14,7 @@ import { buildDaemonServiceSnapshot, installDaemonServiceAndEmit } from "./respo
 import {
   createDaemonInstallActionContext,
   failIfNixDaemonInstallMode,
+  failIfSudoInstall,
   parsePort,
 } from "./shared.js";
 import type { DaemonInstallOptions } from "./types.js";
@@ -34,6 +35,9 @@ function mergeInstallInvocationEnv(params: {
 export async function runDaemonInstall(opts: DaemonInstallOptions) {
   const { json, stdout, warnings, emit, fail } = createDaemonInstallActionContext(opts.json);
   if (failIfNixDaemonInstallMode(fail)) {
+    return;
+  }
+  if (failIfSudoInstall(fail)) {
     return;
   }
 

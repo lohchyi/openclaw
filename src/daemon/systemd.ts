@@ -38,8 +38,7 @@ import {
   parseSystemdExecStart,
 } from "./systemd-unit.js";
 
-function resolveSystemdUnitPathForName(env: GatewayServiceEnv, name: string): string {
-  const home = toPosixPath(resolveHomeDir(env));
+function resolveSystemdUnitPathForName(home: string, name: string): string {
   return path.posix.join(home, ".config", "systemd", "user", `${name}.service`);
 }
 
@@ -52,7 +51,8 @@ function resolveSystemdServiceName(env: GatewayServiceEnv): string {
 }
 
 function resolveSystemdUnitPath(env: GatewayServiceEnv): string {
-  return resolveSystemdUnitPathForName(env, resolveSystemdServiceName(env));
+  const home = toPosixPath(resolveHomeDir(env));
+  return resolveSystemdUnitPathForName(home, resolveSystemdServiceName(env));
 }
 
 export function resolveSystemdUserUnitPath(env: GatewayServiceEnv): string {
@@ -665,7 +665,7 @@ export async function findLegacySystemdUnits(env: GatewayServiceEnv): Promise<Le
   const results: LegacySystemdUnit[] = [];
   const systemctlAvailable = await isSystemctlAvailable(env);
   for (const name of LEGACY_GATEWAY_SYSTEMD_SERVICE_NAMES) {
-    const unitPath = resolveSystemdUnitPathForName(env, name);
+    const unitPath = resolveSystemdUnitPathForName(toPosixPath(resolveHomeDir(env)), name);
     let exists = false;
     try {
       await fs.access(unitPath);
