@@ -1,6 +1,7 @@
 import {
   buildPendingHistoryContextFromMap,
   clearHistoryEntriesIfEnabled,
+  DEFAULT_GROUP_HISTORY_LIMIT,
   dispatchReplyFromConfigWithSettledDispatcher,
   evaluateSenderGroupAccessForPolicy,
   filterSupplementalContextItems,
