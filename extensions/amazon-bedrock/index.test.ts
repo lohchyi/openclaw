@@ -149,6 +149,26 @@ describe("amazon-bedrock provider plugin", () => {
     });
   });
 
+  describe("buildReplayPolicy", () => {
+    it("enables assistant-first ordering fix for non-Claude models", () => {
+      const provider = registerSingleProviderPlugin(amazonBedrockPlugin);
+      const policy = provider.buildReplayPolicy?.({
+        provider: "amazon-bedrock",
+        modelId: "amazon.nova-pro-v1:0",
+      } as never);
+      expect(policy).toEqual({ applyAssistantFirstOrderingFix: true });
+    });
+
+    it("returns null for Anthropic Claude models", () => {
+      const provider = registerSingleProviderPlugin(amazonBedrockPlugin);
+      const policy = provider.buildReplayPolicy?.({
+        provider: "amazon-bedrock",
+        modelId: "us.anthropic.claude-sonnet-4-6-v1",
+      } as never);
+      expect(policy).toBeNull();
+    });
+  });
+
   describe("guardrail config schema", () => {
     it("defines guardrail object with correct property types, required fields, and enums", () => {
       const pluginJson = JSON.parse(
