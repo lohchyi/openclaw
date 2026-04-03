@@ -348,17 +348,28 @@ function isWebFetchEnabled(cfg: OpenClawConfig): boolean {
   return true;
 }
 
-function isWebResearchEnabled(cfg: OpenClawConfig, env: NodeJS.ProcessEnv): boolean {
-  // web_research is provided by the You.com plugin; check plugin enable state
+function hasYouApiKeyConfigured(cfg: OpenClawConfig, env: NodeJS.ProcessEnv): boolean {
+  // You.com plugin; check plugin enable state first
   const normalizedPlugins = cfg.plugins?.entries;
   const youPlugin = normalizedPlugins?.you;
   if (!youPlugin || youPlugin.enabled === false) {
     return false;
   }
-  // web_research always requires an API key to be internet-capable.
+  // web_research/web_contents require an API key to be internet-capable.
+  // The key can be a plain string or a SecretRef object.
   const pluginConfig = youPlugin.config as { webSearch?: { apiKey?: unknown } } | undefined;
-  const raw = pluginConfig?.webSearch?.apiKey || env.YDC_API_KEY;
-  return typeof raw === "string" && raw.trim().length > 0;
+  const configValue = pluginConfig?.webSearch?.apiKey;
+  if (configValue !== undefined && configValue !== null) {
+    if (typeof configValue === "string") {
+      return configValue.trim().length > 0;
+    }
+    // SecretRef object -- treat as configured
+    if (typeof configValue === "object") {
+      return true;
+    }
+  }
+  const envValue = env.YDC_API_KEY;
+  return typeof envValue === "string" && envValue.trim().length > 0;
 }
 
 function isBrowserEnabled(cfg: OpenClawConfig): boolean {
@@ -1253,9 +1264,12 @@ export function collectSmallModelRiskFindings(params: {
         exposed.push("web_fetch");
       }
     }
-    if (isWebResearchEnabled(params.cfg, params.env)) {
+    if (hasYouApiKeyConfigured(params.cfg, params.env)) {
       if (isToolAllowedByPolicies("web_research", policies)) {
         exposed.push("web_research");
+      }
+      if (isToolAllowedByPolicies("web_contents", policies)) {
+        exposed.push("web_contents");
       }
     }
     if (isBrowserEnabled(params.cfg)) {
@@ -1296,7 +1310,7 @@ export function collectSmallModelRiskFindings(params: {
       `\n` +
       "Small models are not recommended for untrusted inputs.",
     remediation:
-      'If you must use small models, enable sandboxing for all sessions (agents.defaults.sandbox.mode="all") and disable web_search/web_fetch/web_research/browser (tools.deny=["group:web","browser"]).',
+      'If you must use small models, enable sandboxing for all sessions (agents.defaults.sandbox.mode="all") and disable web_search/web_fetch/web_research/web_contents/browser (tools.deny=["group:web","browser"]).',
   });
 
   return findings;
