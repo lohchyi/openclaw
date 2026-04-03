@@ -856,7 +856,7 @@ openclaw cron add --name "Ops sweep" --cron "0 6 * * *" --session isolated --mes
 openclaw cron edit <jobId> --clear-agent
 ```
 
-## Configuration
+## Quick config reference
 
 ```json5
 {
