@@ -1,17 +1,89 @@
 import { expect, it, vi } from "vitest";
-import { buildFinalizedDiscordDirectInboundContext } from "../../../extensions/discord/test-api.js";
-import {
-  createInboundSlackTestContext,
-  prepareSlackMessage,
-  type ResolvedSlackAccount,
-  type SlackMessageEvent,
-} from "../../../extensions/slack/test-api.js";
-import { buildTelegramMessageContextForTest } from "../../../extensions/telegram/test-api.js";
+import type { ResolvedSlackAccount } from "../../../extensions/slack/api.js";
 import type { MsgContext } from "../../../src/auto-reply/templating.js";
 import { inboundCtxCapture } from "../../../src/channels/plugins/contracts/inbound-testkit.js";
-import { expectChannelInboundContextContract } from "../../../src/channels/plugins/contracts/suites.js";
+import { expectChannelInboundContextContract } from "../../../src/channels/plugins/contracts/test-helpers.js";
 import type { OpenClawConfig } from "../../../src/config/config.js";
+import {
+  loadBundledPluginTestApiSync,
+  resolveRelativeBundledPluginPublicModuleId,
+} from "../../../src/test-utils/bundled-plugin-public-surface.js";
 import { withTempHome } from "../temp-home.js";
+
+type SlackMessageEvent = {
+  channel: string;
+  channel_type?: string;
+  user?: string;
+  text?: string;
+  ts: string;
+};
+
+type SlackPrepareResult = { ctxPayload: MsgContext } | null | undefined;
+
+type BuildFinalizedDiscordDirectInboundContext = () => MsgContext;
+type SlackTestApi = {
+  createInboundSlackTestContext: (params: { cfg: OpenClawConfig }) => {
+    resolveUserName?: () => Promise<unknown>;
+  };
+  prepareSlackMessage: (params: {
+    ctx: {
+      resolveUserName?: () => Promise<unknown>;
+    };
+    account: ResolvedSlackAccount;
+    message: SlackMessageEvent;
+    opts: { source: string };
+  }) => Promise<SlackPrepareResult>;
+};
+
+let buildFinalizedDiscordDirectInboundContextCache:
+  | BuildFinalizedDiscordDirectInboundContext
+  | undefined;
+let slackTestApiCache: SlackTestApi | undefined;
+
+function getBuildFinalizedDiscordDirectInboundContext(): BuildFinalizedDiscordDirectInboundContext {
+  if (!buildFinalizedDiscordDirectInboundContextCache) {
+    ({ buildFinalizedDiscordDirectInboundContext: buildFinalizedDiscordDirectInboundContextCache } =
+      loadBundledPluginTestApiSync<{
+        buildFinalizedDiscordDirectInboundContext: BuildFinalizedDiscordDirectInboundContext;
+      }>("discord"));
+  }
+  return buildFinalizedDiscordDirectInboundContextCache;
+}
+
+function getSlackTestApi(): SlackTestApi {
+  if (!slackTestApiCache) {
+    slackTestApiCache = loadBundledPluginTestApiSync<SlackTestApi>("slack");
+  }
+  return slackTestApiCache;
+}
+const telegramHarnessModuleId = resolveRelativeBundledPluginPublicModuleId({
+  fromModuleUrl: import.meta.url,
+  pluginId: "telegram",
+  artifactBasename: "src/bot-message-context.test-harness.js",
+});
+const signalApiModuleId = resolveRelativeBundledPluginPublicModuleId({
+  fromModuleUrl: import.meta.url,
+  pluginId: "signal",
+  artifactBasename: "api.js",
+});
+const whatsAppTestApiModuleId = resolveRelativeBundledPluginPublicModuleId({
+  fromModuleUrl: import.meta.url,
+  pluginId: "whatsapp",
+  artifactBasename: "test-api.js",
+});
+
+async function buildTelegramMessageContextForTest(params: {
+  cfg: OpenClawConfig;
+  message: Record<string, unknown>;
+}): Promise<{ ctxPayload: MsgContext } | null | undefined> {
+  const telegramHarnessModule = (await import(telegramHarnessModuleId)) as {
+    buildTelegramMessageContextForTest: (params: {
+      cfg: OpenClawConfig;
+      message: Record<string, unknown>;
+    }) => Promise<{ ctxPayload: MsgContext } | null | undefined>;
+  };
+  return await telegramHarnessModule.buildTelegramMessageContextForTest(params);
+}
 
 const dispatchInboundMessageMock = vi.hoisted(() =>
   vi.fn(
@@ -54,7 +126,7 @@ vi.mock("openclaw/plugin-sdk/conversation-runtime", async (importOriginal) => {
   };
 });
 
-vi.mock("../../../extensions/signal/api.js", () => ({
+vi.doMock(signalApiModuleId, () => ({
   sendMessageSignal: vi.fn(),
   sendTypingSignal: vi.fn(async () => true),
   sendReadReceiptSignal: vi.fn(async () => true),
@@ -65,8 +137,8 @@ vi.mock("../../../src/pairing/pairing-store.js", () => ({
   upsertChannelPairingRequest: vi.fn(),
 }));
 
-vi.mock("../../../extensions/whatsapp/test-api.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../extensions/whatsapp/test-api.js")>();
+vi.doMock(whatsAppTestApiModuleId, async (importOriginal) => {
+  const actual = await importOriginal<object>();
   return {
     ...actual,
     trackBackgroundTask: (tasks: Set<Promise<unknown>>, task: Promise<unknown>) => {
@@ -109,7 +181,7 @@ function createSlackMessage(overrides: Partial<SlackMessageEvent>): SlackMessage
 
 export function installDiscordInboundContractSuite() {
   it("keeps inbound context finalized", () => {
-    const ctx = buildFinalizedDiscordDirectInboundContext();
+    const ctx = getBuildFinalizedDiscordDirectInboundContext()();
 
     expectChannelInboundContextContract(ctx);
   });
@@ -147,6 +219,7 @@ export function installSignalInboundContractSuite() {
 export function installSlackInboundContractSuite() {
   it("keeps inbound context finalized", async () => {
     await withTempHome(async () => {
+      const { createInboundSlackTestContext, prepareSlackMessage } = getSlackTestApi();
       const ctx = createInboundSlackTestContext({
         cfg: {
           channels: { slack: { enabled: true } },

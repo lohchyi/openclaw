@@ -1,20 +1,32 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { importFreshModule } from "../../../test/helpers/import-fresh.ts";
 
 afterEach(() => {
-  vi.doUnmock("../../generated/bundled-channel-entries.generated.js");
-  vi.resetModules();
+  vi.doUnmock("../../plugins/discovery.js");
+  vi.doUnmock("../../plugins/manifest-registry.js");
 });
 
 describe("bundled channel entry shape guards", () => {
-  it("treats a missing generated bundled entry export as empty", async () => {
-    vi.resetModules();
-    vi.doMock("../../generated/bundled-channel-entries.generated.js", () => ({
-      GENERATED_BUNDLED_CHANNEL_ENTRIES: undefined,
+  it("treats missing bundled discovery results as empty", async () => {
+    vi.doMock("../../plugins/discovery.js", () => ({
+      discoverOpenClawPlugins: () => ({
+        candidates: [],
+        diagnostics: [],
+      }),
+    }));
+    vi.doMock("../../plugins/manifest-registry.js", () => ({
+      loadPluginManifestRegistry: () => ({
+        plugins: [],
+        diagnostics: [],
+      }),
     }));
 
-    const bundled = await import("./bundled.js");
+    const bundled = await importFreshModule<typeof import("./bundled.js")>(
+      import.meta.url,
+      "./bundled.js?scope=missing-bundled-discovery",
+    );
 
-    expect(bundled.bundledChannelPlugins).toEqual([]);
-    expect(bundled.bundledChannelSetupPlugins).toEqual([]);
+    expect(bundled.listBundledChannelPlugins()).toEqual([]);
+    expect(bundled.listBundledChannelSetupPlugins()).toEqual([]);
   });
 });
