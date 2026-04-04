@@ -852,6 +852,7 @@ export const ToolsSchema = z
           })
           .strict()
           .optional(),
+        mediaLocalRoots: z.array(z.string()).optional(),
       })
       .strict()
       .optional(),

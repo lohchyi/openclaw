@@ -45,21 +45,34 @@ export function getDefaultMediaLocalRoots(): readonly string[] {
   return buildMediaLocalRoots(resolveStateDir(), resolveConfigDir());
 }
 
+function resolveConfigMediaLocalRoots(cfg: OpenClawConfig): readonly string[] {
+  const configured = cfg.tools?.message?.mediaLocalRoots;
+  if (!Array.isArray(configured) || configured.length === 0) {
+    return [];
+  }
+  return configured
+    .filter((entry) => typeof entry === "string" && entry.trim().length > 0)
+    .map((entry) => path.resolve(entry.trim()));
+}
+
 export function getAgentScopedMediaLocalRoots(
   cfg: OpenClawConfig,
   agentId?: string,
 ): readonly string[] {
   const roots = buildMediaLocalRoots(resolveStateDir(), resolveConfigDir());
-  if (!agentId?.trim()) {
-    return roots;
+  if (agentId?.trim()) {
+    const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
+    if (workspaceDir) {
+      const normalizedWorkspaceDir = path.resolve(workspaceDir);
+      if (!roots.includes(normalizedWorkspaceDir)) {
+        roots.push(normalizedWorkspaceDir);
+      }
+    }
   }
-  const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
-  if (!workspaceDir) {
-    return roots;
-  }
-  const normalizedWorkspaceDir = path.resolve(workspaceDir);
-  if (!roots.includes(normalizedWorkspaceDir)) {
-    roots.push(normalizedWorkspaceDir);
+  for (const extra of resolveConfigMediaLocalRoots(cfg)) {
+    if (!roots.includes(extra)) {
+      roots.push(extra);
+    }
   }
   return roots;
 }

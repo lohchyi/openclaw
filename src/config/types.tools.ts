@@ -572,6 +572,8 @@ export type ToolsConfig = {
       /** Enable broadcast action (default: true). */
       enabled?: boolean;
     };
+    /** Additional local directories the message tool is allowed to read media from. */
+    mediaLocalRoots?: string[];
   };
   agentToAgent?: {
     /** Enable agent-to-agent messaging tools. Default: false. */
