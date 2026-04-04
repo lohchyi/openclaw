@@ -1,8 +1,30 @@
+import { stripModelSpecialTokens } from "../../agents/pi-embedded-utils.js";
 import { findCodeRegions, isInsideCode } from "./code-regions.js";
 import { stripReasoningTagsFromText } from "./reasoning-tags.js";
 
 const MEMORY_TAG_RE = /<\s*(\/?)\s*relevant[-_]memories\b[^<>]*>/gi;
 const MEMORY_TAG_QUICK_RE = /<\s*\/?\s*relevant[-_]memories\b/i;
+
+/**
+ * Strip XML-style tool call tags that models sometimes emit as plain text.
+ * Matches `<tool_call>...</tool_call>` and `<function_calls>...</function_calls>`
+ * blocks including their content, and also lone opening/closing tags.
+ */
+const TOOL_CALL_BLOCK_RE =
+  /<\s*(tool_call|function_calls?|tool_calls)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi;
+const TOOL_CALL_LONE_TAG_RE = /<\s*\/?\s*(tool_call|function_calls?|tool_calls)\b[^>]*>/gi;
+const TOOL_CALL_QUICK_RE = /<\s*\/?\s*(?:tool_call|function_calls?|tool_calls)\b/i;
+
+function stripToolCallXmlTags(text: string): string {
+  if (!text || !TOOL_CALL_QUICK_RE.test(text)) {
+    return text;
+  }
+  // First strip full blocks (opening + content + closing)
+  let cleaned = text.replace(TOOL_CALL_BLOCK_RE, " ");
+  // Then strip any remaining lone tags
+  cleaned = cleaned.replace(TOOL_CALL_LONE_TAG_RE, " ");
+  return cleaned.replace(/  +/g, " ");
+}
 
 function stripRelevantMemoriesTags(text: string): string {
   if (!text || !MEMORY_TAG_QUICK_RE.test(text)) {
@@ -43,5 +65,7 @@ function stripRelevantMemoriesTags(text: string): string {
 
 export function stripAssistantInternalScaffolding(text: string): string {
   const withoutReasoning = stripReasoningTagsFromText(text, { mode: "preserve", trim: "start" });
-  return stripRelevantMemoriesTags(withoutReasoning).trimStart();
+  const withoutMemories = stripRelevantMemoriesTags(withoutReasoning);
+  const withoutToolCalls = stripToolCallXmlTags(withoutMemories);
+  return stripModelSpecialTokens(withoutToolCalls).trimStart();
 }
