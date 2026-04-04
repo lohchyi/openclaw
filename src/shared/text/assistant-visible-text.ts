@@ -12,6 +12,8 @@ const MEMORY_TAG_QUICK_RE = /<\s*\/?\s*relevant[-_]memories\b/i;
  */
 const TOOL_CALL_QUICK_RE = /<\s*\/?\s*(?:tool_call|function_calls?|tool_calls)\b/i;
 const TOOL_CALL_TAG_NAMES = new Set(["tool_call", "function_call", "function_calls", "tool_calls"]);
+const TOOL_CALL_JSON_PAYLOAD_START_RE =
+  /^(?:\s+[A-Za-z_:][-A-Za-z0-9_:.]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))*\s*(?:\r?\n\s*)?[[{]/;
 
 function endsInsideQuotedString(text: string, start: number, end: number): boolean {
   let quoteChar: "'" | '"' | null = null;
@@ -93,13 +95,7 @@ function findTagCloseIndex(text: string, start: number): number {
 }
 
 function looksLikeToolCallPayloadStart(text: string, start: number): boolean {
-  let cursor = start;
-  while (cursor < text.length && /\s/.test(text[cursor])) {
-    cursor += 1;
-  }
-
-  const nextChar = text[cursor];
-  return nextChar === "{" || nextChar === "[";
+  return TOOL_CALL_JSON_PAYLOAD_START_RE.test(text.slice(start));
 }
 
 function parseToolCallTagAt(text: string, start: number): ParsedToolCallTag | null {

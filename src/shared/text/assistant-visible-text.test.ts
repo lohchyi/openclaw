@@ -152,6 +152,10 @@ describe("stripAssistantInternalScaffolding", () => {
       expectVisibleText('prefix\n<tool_call\n{"name":"find","arguments":{}}', "prefix\n");
     });
 
+    it("hides truncated <tool_call openings with attributes before JSON payload", () => {
+      expectVisibleText('prefix\n<tool_call name="find"\n{"arguments":{}}', "prefix\n");
+    });
+
     it("preserves lone <tool_call> mentions in normal prose", () => {
       expectVisibleText("Use <tool_call> to invoke tools.", "Use <tool_call> to invoke tools.");
     });
@@ -185,6 +189,13 @@ describe("stripAssistantInternalScaffolding", () => {
       expectVisibleText("Use <tool_call to invoke tools.", "Use <tool_call to invoke tools.");
     });
 
+    it("preserves truncated <tool_call mentions with prose attributes", () => {
+      expectVisibleText(
+        'Use <tool_call name="find" to invoke tools.',
+        'Use <tool_call name="find" to invoke tools.',
+      );
+    });
+
     it("still strips later JSON payloads after a truncated prose mention", () => {
       expectVisibleText(
         'Use <tool_call to invoke tools.\n<tool_call>{"name":"find"}</tool_call>',
@@ -197,6 +208,10 @@ describe("stripAssistantInternalScaffolding", () => {
         'prefix\n<function_calls\n<invoke name="find">',
         'prefix\n<function_calls\n<invoke name="find">',
       );
+    });
+
+    it("hides truncated <function_calls openings with attributes before array payload", () => {
+      expectVisibleText('prefix\n<function_calls id="x"\n[{"name":"find"}]', "prefix\n");
     });
 
     it("preserves tool-call tags inside fenced code blocks", () => {
