@@ -19,7 +19,7 @@ import type {
 } from "./types.js";
 
 type LegacyAuthStore = Record<string, AuthProfileCredential>;
-type CredentialRejectReason = "non_object" | "invalid_type" | "missing_provider";
+type CredentialRejectReason = "non_object" | "invalid_type" | "missing_provider" | "invalid_key";
 type RejectedCredentialEntry = { key: string; reason: CredentialRejectReason };
 type LoadAuthProfileStoreOptions = {
   allowKeychainPrompt?: boolean;
@@ -27,6 +27,10 @@ type LoadAuthProfileStoreOptions = {
 };
 
 const AUTH_PROFILE_TYPES = new Set<AuthProfileCredential["type"]>(["api_key", "oauth", "token"]);
+
+// Prevent prototype pollution by rejecting dangerous keys
+const DANGEROUS_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+const isSafeKey = (key: string): boolean => !DANGEROUS_KEYS.has(key);
 
 const runtimeAuthStoreSnapshots = new Map<string, AuthProfileStore>();
 const loadedAuthStoreCache = new Map<
@@ -248,9 +252,15 @@ function coerceLegacyStore(raw: unknown): LegacyAuthStore | null {
   if ("profiles" in record) {
     return null;
   }
-  const entries: LegacyAuthStore = {};
+  // Use null-prototype object to prevent prototype pollution
+  const entries: LegacyAuthStore = Object.create(null);
   const rejected: RejectedCredentialEntry[] = [];
   for (const [key, value] of Object.entries(record)) {
+    // Reject dangerous keys to prevent prototype pollution (fixes Aisle Security issue)
+    if (!isSafeKey(key)) {
+      rejected.push({ key, reason: "invalid_key" });
+      continue;
+    }
     const parsed = parseCredentialEntry(value, key);
     if (!parsed.ok) {
       rejected.push({ key, reason: parsed.reason });
@@ -271,9 +281,15 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
     return null;
   }
   const profiles = record.profiles as Record<string, unknown>;
-  const normalized: Record<string, AuthProfileCredential> = {};
+  // Use null-prototype object to prevent prototype pollution
+  const normalized: Record<string, AuthProfileCredential> = Object.create(null);
   const rejected: RejectedCredentialEntry[] = [];
   for (const [key, value] of Object.entries(profiles)) {
+    // Reject dangerous keys to prevent prototype pollution (fixes Aisle Security issue)
+    if (!isSafeKey(key)) {
+      rejected.push({ key, reason: "invalid_key" });
+      continue;
+    }
     const parsed = parseCredentialEntry(value);
     if (!parsed.ok) {
       rejected.push({ key, reason: parsed.reason });
@@ -479,7 +495,10 @@ function loadAuthProfileStoreForAgent(
       return cached;
     }
   }
-  const asStore = loadCoercedStore(authPath);
+
+  // Hoist file read to avoid duplicate loadJsonFile calls (fixes Greptile P2 feedback)
+  const authPathRaw = loadJsonFile(authPath);
+  const asStore = coerceAuthStore(authPathRaw);
   if (asStore) {
     // Runtime secret activation must remain read-only:
     // sync external CLI credentials in-memory, but never persist while readOnly.
@@ -491,6 +510,33 @@ function loadAuthProfileStoreForAgent(
       writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), asStore);
     }
     return asStore;
+  }
+
+  // Fallback: if auth-profiles.json exists but uses legacy format (no "profiles" field),
+  // parse it as legacy store and migrate to new format. This handles the common case
+  // where users manually create auth-profiles.json with the old flat structure.
+  // Fixes #59629: auth-profiles.json parsing broken in v2026.3.31 (regression from 2026.3.8)
+  const authPathLegacy = coerceLegacyStore(authPathRaw);
+  if (authPathLegacy) {
+    const store: AuthProfileStore = {
+      version: AUTH_STORE_VERSION,
+      profiles: {},
+    };
+    applyLegacyStore(store, authPathLegacy);
+    // These functions modify store in-place (side effects matter, return values not needed here)
+    void mergeOAuthFileIntoStore(store);
+    void syncExternalCliCredentialsTimed(store, { log: !readOnly });
+    const forceReadOnly = process.env.OPENCLAW_AUTH_STORE_READONLY === "1";
+    // Always persist legacy migration when not read-only (fixes Greptile P1 feedback)
+    // In this branch, authPathLegacy is already truthy, so we should always write
+    const shouldWrite = !readOnly && !forceReadOnly;
+    if (shouldWrite) {
+      saveJsonFile(authPath, store);
+    }
+    if (!readOnly) {
+      writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), store);
+    }
+    return store;
   }
 
   // Fallback: inherit auth-profiles from main agent if subagent has none
