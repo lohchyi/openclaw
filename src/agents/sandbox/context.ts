@@ -2,7 +2,10 @@ import fs from "node:fs/promises";
 import type { OpenClawConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import { getRemoteSkillEligibility } from "../../infra/skills-remote.js";
-import { DEFAULT_BROWSER_EVALUATE_ENABLED } from "../../plugin-sdk/browser-config.js";
+import {
+  DEFAULT_BROWSER_EVALUATE_ENABLED,
+  resolveBrowserSsrFPolicy,
+} from "../../plugin-sdk/browser-config.js";
 import {
   ensureBrowserControlAuth,
   resolveBrowserControlAuth,
@@ -192,6 +195,7 @@ export async function resolveSandboxContext(params: {
           cfg: resolvedCfg,
           evaluateEnabled,
           bridgeAuth,
+          ssrfPolicy: resolveBrowserSsrFPolicy(params.config?.browser),
         })
       : null;
 

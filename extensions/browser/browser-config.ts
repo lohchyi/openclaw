@@ -10,6 +10,7 @@ export type { ResolvedBrowserConfig, ResolvedBrowserProfile } from "./src/browse
 export {
   parseHttpUrl as parseBrowserHttpUrl,
   resolveBrowserConfig,
+  resolveBrowserSsrFPolicy,
   resolveProfile,
 } from "./src/browser/config.js";
 export { redactCdpUrl } from "./src/browser/cdp.helpers.js";
