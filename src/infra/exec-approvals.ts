@@ -186,6 +186,18 @@ function hashExecApprovalsRaw(raw: string | null): string {
 }
 
 export function resolveExecApprovalsPath(): string {
+  // Allow environment override for testing and operator escape hatch.
+  // This is intentionally unconditional to support operators who need to
+  // relocate the approvals file without modifying the home directory.
+  const override = process.env.OPENCLAW_EXEC_APPROVALS_FILE;
+  if (override) {
+    const candidate = path.resolve(override);
+    // Validate: must be absolute path to prevent accidental relative path manipulation
+    if (!path.isAbsolute(candidate)) {
+      throw new Error(`OPENCLAW_EXEC_APPROVALS_FILE must be an absolute path, got: ${override}`);
+    }
+    return candidate;
+  }
   return expandHomePrefix(DEFAULT_FILE);
 }
 
@@ -431,7 +443,13 @@ export function loadExecApprovals(): ExecApprovalsFile {
     if (parsed?.version !== 1) {
       return normalizeExecApprovals({ version: 1, agents: {} });
     }
-    return normalizeExecApprovals(parsed);
+    const normalized = normalizeExecApprovals(parsed);
+    // Preserve loaded defaults to avoid losing allow-always allowlist entries
+    // when normalizeExecApprovals drops undefined fields.
+    return {
+      ...normalized,
+      defaults: parsed.defaults ?? normalized.defaults,
+    };
   } catch {
     return normalizeExecApprovals({ version: 1, agents: {} });
   }
@@ -439,6 +457,18 @@ export function loadExecApprovals(): ExecApprovalsFile {
 
 export function saveExecApprovals(file: ExecApprovalsFile) {
   const filePath = resolveExecApprovalsPath();
+  // Reject symlinks to prevent write-through attacks
+  try {
+    const stats = fs.lstatSync(filePath);
+    if (stats.isSymbolicLink()) {
+      throw new Error("Refusing to write approvals file through symlink");
+    }
+  } catch (err) {
+    // File doesn't exist yet, that's fine - lstat throws ENOENT
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw err;
+    }
+  }
   ensureDir(filePath);
   fs.writeFileSync(filePath, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 });
   try {
@@ -453,8 +483,13 @@ export function ensureExecApprovals(): ExecApprovalsFile {
   const next = normalizeExecApprovals(loaded);
   const socketPath = next.socket?.path?.trim();
   const token = next.socket?.token?.trim();
+  // Preserve loaded defaults to avoid losing allow-always allowlist entries
+  // when normalizeExecApprovals drops undefined fields.
+  // Note: loadExecApprovals() always returns a defaults object, so we always
+  // use loaded.defaults rather than next.defaults (which has explicit undefined values).
   const updated: ExecApprovalsFile = {
     ...next,
+    defaults: loaded.defaults,
     socket: {
       path: socketPath && socketPath.length > 0 ? socketPath : resolveExecApprovalsSocketPath(),
       token: token && token.length > 0 ? token : generateToken(),
@@ -623,7 +658,11 @@ export function resolveExecApprovalsFromFile(params: {
 }): ExecApprovalsResolved {
   const rawFile = params.file;
   const file = normalizeExecApprovals(params.file);
-  const defaults = file.defaults ?? {};
+  // Preserve original defaults to avoid losing allow-always allowlist entries
+  // when normalizeExecApprovals drops undefined fields.
+  // Note: params.file.defaults takes precedence because normalizeExecApprovals
+  // always produces a defaults object (with undefined values for unset fields).
+  const defaults = params.file.defaults ?? file.defaults ?? {};
   const agentKey = params.agentId ?? DEFAULT_AGENT_ID;
   const agent = file.agents?.[agentKey] ?? {};
   const wildcard = file.agents?.["*"] ?? {};
@@ -683,6 +722,12 @@ export function resolveExecApprovalsFromFile(params: {
     ...(Array.isArray(wildcard.allowlist) ? wildcard.allowlist : []),
     ...(Array.isArray(agent.allowlist) ? agent.allowlist : []),
   ];
+  // Preserve original defaults in the returned file object to prevent
+  // allow-always allowlist entries from being lost on subsequent saves.
+  const fileWithDefaults = {
+    ...file,
+    defaults: params.file.defaults ?? file.defaults,
+  };
   return {
     path: params.path ?? resolveExecApprovalsPath(),
     socketPath: expandHomePrefix(
@@ -697,7 +742,7 @@ export function resolveExecApprovalsFromFile(params: {
       askFallback: resolvedAgentAskFallback.source,
     },
     allowlist,
-    file,
+    file: fileWithDefaults,
   };
 }
 
