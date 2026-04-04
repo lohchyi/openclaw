@@ -187,7 +187,11 @@ function stripToolCallXmlTags(text: string): string {
           break;
         }
       } else {
-        result += text.slice(idx, tag.end);
+        const preserveEnd = tag.isTruncated ? tag.contentStart : tag.end;
+        result += text.slice(idx, preserveEnd);
+        lastIndex = preserveEnd;
+        idx = Math.max(idx, preserveEnd - 1);
+        continue;
       }
     } else if (tag.isClose && !endsInsideQuotedString(text, toolCallContentStart, idx)) {
       inToolCallBlock = false;

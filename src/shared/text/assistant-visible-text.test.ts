@@ -185,6 +185,13 @@ describe("stripAssistantInternalScaffolding", () => {
       expectVisibleText("Use <tool_call to invoke tools.", "Use <tool_call to invoke tools.");
     });
 
+    it("still strips later JSON payloads after a truncated prose mention", () => {
+      expectVisibleText(
+        'Use <tool_call to invoke tools.\n<tool_call>{"name":"find"}</tool_call>',
+        "Use <tool_call to invoke tools.\n",
+      );
+    });
+
     it("preserves truncated XML payload openings in prose", () => {
       expectVisibleText(
         'prefix\n<function_calls\n<invoke name="find">',
