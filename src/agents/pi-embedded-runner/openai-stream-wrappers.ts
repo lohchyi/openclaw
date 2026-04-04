@@ -150,7 +150,6 @@ function patchGeminiToolCallThoughtSignatures(payloadObj: Record<string, unknown
     }
   }
 }
-}
 
 function normalizeOpenAIServiceTier(value: unknown): OpenAIServiceTier | undefined {
   if (typeof value !== "string") {
