@@ -39,14 +39,13 @@ import {
   normalizeToolParams,
   patchToolSchemaForClaudeCompatibility,
   wrapToolMemoryFlushAppendOnlyWrite,
-  wrapToolWorkspaceRootGuard,
   wrapToolWorkspaceRootGuardWithOptions,
   wrapToolParamNormalization,
 } from "./pi-tools.read.js";
 import { cleanToolSchemaForGemini, normalizeToolParameters } from "./pi-tools.schema.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
 import type { SandboxContext } from "./sandbox.js";
-import { createToolFsPolicy, resolveToolFsConfig } from "./tool-fs-policy.js";
+import { createToolFsPolicy, resolveToolFsConfig, type ToolFsPolicy } from "./tool-fs-policy.js";
 import {
   applyToolPolicyPipeline,
   buildDefaultToolPolicyPipelineSteps,
@@ -219,6 +218,8 @@ export const __testing = {
 
 export function createOpenClawCodingTools(options?: {
   agentId?: string;
+  /** Optional effective filesystem policy override (used for spawned subagents). */
+  fsPolicy?: ToolFsPolicy;
   exec?: ExecToolDefaults & ProcessToolDefaults;
   messageProvider?: string;
   agentAccountId?: string;
@@ -369,9 +370,17 @@ export function createOpenClawCodingTools(options?: {
   ]);
   const execConfig = resolveExecConfig({ cfg: options?.config, agentId });
   const fsConfig = resolveToolFsConfig({ cfg: options?.config, agentId });
-  const fsPolicy = createToolFsPolicy({
-    workspaceOnly: isMemoryFlushRun || fsConfig.workspaceOnly,
-  });
+  const fsPolicy = options?.fsPolicy
+    ? createToolFsPolicy({
+        ...options.fsPolicy,
+        // Memory-triggered runs are always workspace-contained, even if a spawned fsPolicy override is present.
+        workspaceOnly: isMemoryFlushRun || options.fsPolicy.workspaceOnly,
+      })
+    : createToolFsPolicy({
+        allowedPaths: fsConfig.allowedPaths,
+        denyPaths: fsConfig.denyPaths,
+        workspaceOnly: isMemoryFlushRun || fsConfig.workspaceOnly,
+      });
   const sandboxRoot = sandbox?.workspaceDir;
   const sandboxFsBridge = sandbox?.fsBridge;
   const allowWorkspaceWrites = sandbox?.workspaceAccess !== "ro";
@@ -389,6 +398,12 @@ export function createOpenClawCodingTools(options?: {
       modelId: options?.modelId,
       allowModels: applyPatchConfig?.allowModels,
     });
+  const shouldWrapFsTools =
+    workspaceOnly ||
+    // Gate wrapping on the *effective* policy, not only config defaults.
+    // Spawned subagents may supply fsPolicy overrides even when global/agent fsConfig is empty.
+    fsPolicy.allowedPaths !== undefined ||
+    (fsPolicy.denyPaths?.length ?? 0) > 0;
 
   if (sandboxRoot && !sandboxFsBridge) {
     throw new Error("Sandbox filesystem bridge is unavailable.");
@@ -405,9 +420,10 @@ export function createOpenClawCodingTools(options?: {
           imageSanitization,
         });
         return [
-          workspaceOnly
+          shouldWrapFsTools
             ? wrapToolWorkspaceRootGuardWithOptions(sandboxed, sandboxRoot, {
                 containerWorkdir: sandbox.containerWorkdir,
+                policy: fsPolicy,
               })
             : sandboxed,
         ];
@@ -417,7 +433,11 @@ export function createOpenClawCodingTools(options?: {
         modelContextWindowTokens: options?.modelContextWindowTokens,
         imageSanitization,
       });
-      return [workspaceOnly ? wrapToolWorkspaceRootGuard(wrapped, workspaceRoot) : wrapped];
+      return [
+        shouldWrapFsTools
+          ? wrapToolWorkspaceRootGuardWithOptions(wrapped, workspaceRoot, { policy: fsPolicy })
+          : wrapped,
+      ];
     }
     if (tool.name === "bash" || tool.name === execToolName) {
       return [];
@@ -427,14 +447,22 @@ export function createOpenClawCodingTools(options?: {
         return [];
       }
       const wrapped = createHostWorkspaceWriteTool(workspaceRoot, { workspaceOnly });
-      return [workspaceOnly ? wrapToolWorkspaceRootGuard(wrapped, workspaceRoot) : wrapped];
+      return [
+        shouldWrapFsTools
+          ? wrapToolWorkspaceRootGuardWithOptions(wrapped, workspaceRoot, { policy: fsPolicy })
+          : wrapped,
+      ];
     }
     if (tool.name === "edit") {
       if (sandboxRoot) {
         return [];
       }
       const wrapped = createHostWorkspaceEditTool(workspaceRoot, { workspaceOnly });
-      return [workspaceOnly ? wrapToolWorkspaceRootGuard(wrapped, workspaceRoot) : wrapped];
+      return [
+        shouldWrapFsTools
+          ? wrapToolWorkspaceRootGuardWithOptions(wrapped, workspaceRoot, { policy: fsPolicy })
+          : wrapped,
+      ];
     }
     return [tool];
   });
@@ -493,33 +521,42 @@ export function createOpenClawCodingTools(options?: {
               : undefined,
           workspaceOnly: applyPatchWorkspaceOnly,
         });
+  const applyPatchToolWrapped =
+    applyPatchTool && shouldWrapFsTools
+      ? wrapToolWorkspaceRootGuardWithOptions(applyPatchTool as unknown as AnyAgentTool, sandboxRoot ?? workspaceRoot, {
+          containerWorkdir: sandbox?.containerWorkdir,
+          policy: fsPolicy,
+        })
+      : applyPatchTool;
   const tools: AnyAgentTool[] = [
     ...base,
     ...(sandboxRoot
       ? allowWorkspaceWrites
         ? [
-            workspaceOnly
+            shouldWrapFsTools
               ? wrapToolWorkspaceRootGuardWithOptions(
                   createSandboxedEditTool({ root: sandboxRoot, bridge: sandboxFsBridge! }),
                   sandboxRoot,
                   {
                     containerWorkdir: sandbox.containerWorkdir,
+                    policy: fsPolicy,
                   },
                 )
               : createSandboxedEditTool({ root: sandboxRoot, bridge: sandboxFsBridge! }),
-            workspaceOnly
+            shouldWrapFsTools
               ? wrapToolWorkspaceRootGuardWithOptions(
                   createSandboxedWriteTool({ root: sandboxRoot, bridge: sandboxFsBridge! }),
                   sandboxRoot,
                   {
                     containerWorkdir: sandbox.containerWorkdir,
+                    policy: fsPolicy,
                   },
                 )
               : createSandboxedWriteTool({ root: sandboxRoot, bridge: sandboxFsBridge! }),
           ]
         : []
       : []),
-    ...(applyPatchTool ? [applyPatchTool as unknown as AnyAgentTool] : []),
+    ...(applyPatchToolWrapped ? [applyPatchToolWrapped as unknown as AnyAgentTool] : []),
     execTool as unknown as AnyAgentTool,
     processTool as unknown as AnyAgentTool,
     // Channel docking: include channel-defined agent tools (login, etc.).
