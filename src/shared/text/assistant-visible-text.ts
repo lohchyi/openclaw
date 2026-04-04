@@ -7,7 +7,7 @@ const CJK_RE = /[\u3400-\u9fff\uf900-\ufaff]/u;
 const SUSPICIOUS_PREAMBLE_QUICK_RE =
   /<\s*final\b|<\s*think\b|\b(?:let me|i need to|i should|i'm going to|i am going to|the user|sophie[, ]|cybera[, ]|shodan[, ]|for the record)\b|[\u3400-\u9fff\uf900-\ufaff]/iu;
 const SUSPICIOUS_LINE_RE =
-  /^\s*(?:[-*]\s+)?(?:let me\b|i need to\b|i should\b|i'm going to\b|i am going to\b|need to\b|the user\b|sophie[, :]?\b|cybera[, :]?\b|shodan[, :]?\b|for the record\b|now i\b|wait[, ]|actually[, ]|supporting evidence\b|root cause\b)/iu;
+  /^\s*(?:[-*]\s+)?(?:let me\b|i need to\b|i should\b|i'm going to\b|i am going to\b|need to\b|sophie[, :]?\b|cybera[, :]?\b|shodan[, :]?\b|for the record\b|now i\b|supporting evidence\b|root cause\b)/iu;
 
 function stripRelevantMemoriesTags(text: string): string {
   if (!text || !MEMORY_TAG_QUICK_RE.test(text)) {
@@ -97,7 +97,7 @@ function looksUserFacingStart(text: string): boolean {
   if (!trimmed) {
     return false;
   }
-  if (trimmed.startsWith("```") || trimmed.startsWith("<think") || trimmed.startsWith("<final")) {
+  if (trimmed.startsWith("```") || /^<\s*(think|final)\b/i.test(trimmed)) {
     return false;
   }
   const firstLine = trimmed.split("\n", 1)[0] ?? "";
@@ -121,6 +121,8 @@ function stripLeakedReasoningPreamble(text: string): string {
     }
   }
 
+  // Line-split pass uses the same threshold as the paragraph pass (≥3)
+  // to avoid false positives on common conversational openers.
   const lineCandidates = text.split("\n");
   for (let i = 1; i < Math.min(lineCandidates.length, 7); i += 1) {
     const prefix = lineCandidates.slice(0, i).join("\n");
@@ -157,9 +159,11 @@ const CONTAM_CSS_RE =
 /** Matches repeated structural markers like ````{json}` or repeated backtick fences. */
 const CONTAM_FENCE_RE = /```[^`\n]*```/g;
 
-/** Matches lines that are purely code-like debris (e.g. `.copyOf(randID));`). */
+/** Matches lines that are purely code-like debris (e.g. `.copyOf(randID));`).
+ *  Narrow: requires leading `.` (method chain debris) OR trailing `));` (double-close debris)
+ *  to avoid stripping valid prose like `client.send(...)` or `npm.install("pkg")`. */
 const CONTAM_CODE_DEBRIS_RE =
-  /(?:^|\n)\s*(?:\.\w+\([^)]*\)\)?;?|\w+\.\w+\([^)]*\)\)?;?|\}\s*\)?\s*;?\s*$)/gm;
+  /(?:^|\n)\s*(?:\.\w+\([^)]*\)\)?;?|\}\s*\)?\s*;?\s*$)/gm;
 
 /** Matches copyright / powered-by / notification-settings footers that leaked. */
 const CONTAM_FOOTER_RE =
@@ -168,32 +172,30 @@ const CONTAM_FOOTER_RE =
 /** Matches the OpenClaw-style schema envelope that sometimes leaks. */
 const CONTAM_SCHEMA_RE = /"schema"\s*:\s*"openclaw\.[^"]+"/g;
 
+function isInsideAnyCodeRegion(start: number, end: number, text: string): boolean {
+  const codeRegions = findCodeRegions(text);
+  for (const region of codeRegions) {
+    if (start < region.end && end > region.start) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function stripStructuralContamination(text: string): string {
   if (!text || text.length < 50) {
     return text;
   }
 
-  const codeRegions = findCodeRegions(text);
-
-  // Build a mask of protected regions (code fences)
-  function isProtected(start: number, end: number): boolean {
-    for (const region of codeRegions) {
-      if (start < region.end && end > region.start) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   // 1. Strip duplicated metadata JSON envelopes
   let result = text.replace(CONTAM_ENVELOPE_RE, (match, offset) => {
-    if (isProtected(offset, offset + match.length)) return match;
+    if (isInsideAnyCodeRegion(offset, offset + match.length, text)) return match;
     return "";
   });
 
   // 2. Strip CSS/HTML debris blocks
   result = result.replace(CONTAM_CSS_RE, (match, offset) => {
-    if (isProtected(offset, offset + match.length)) return match;
+    if (isInsideAnyCodeRegion(offset, offset + match.length, result)) return match;
     return "";
   });
 
@@ -202,7 +204,7 @@ function stripStructuralContamination(text: string): string {
 
   // 4. Strip leaked code debris lines
   result = result.replace(CONTAM_CODE_DEBRIS_RE, (match, offset) => {
-    if (isProtected(offset, offset + match.length)) return match;
+    if (isInsideAnyCodeRegion(offset, offset + match.length, result)) return match;
     return "";
   });
 
@@ -211,7 +213,7 @@ function stripStructuralContamination(text: string): string {
 
   // 6. Strip schema envelope leaks
   result = result.replace(CONTAM_SCHEMA_RE, (match, offset) => {
-    if (isProtected(offset, offset + match.length)) return match;
+    if (isInsideAnyCodeRegion(offset, offset + match.length, result)) return match;
     return "";
   });
 

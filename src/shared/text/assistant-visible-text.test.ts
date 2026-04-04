@@ -126,6 +126,16 @@ describe("stripAssistantInternalScaffolding", () => {
       expected: undefined,
     },
     {
+      name: "keeps conversational multi-paragraph reply with actually and let me",
+      input: [
+        "Actually, I think you're right.",
+        "Let me break down why.",
+        "",
+        "Here's the detailed explanation you asked for.",
+      ].join("\n"),
+      expected: undefined,
+    },
+    {
       name: "keeps ordinary cjk multi-paragraph replies",
       input: ["这是正常的第一段回复。", "", "这是正常的第二段回复。"].join("\n"),
       expected: undefined,
