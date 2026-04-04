@@ -3,17 +3,19 @@ import type { AgentMessage } from "@mariozechner/pi-agent-core";
 export const PRUNED_HISTORY_IMAGE_MARKER = "[image data removed - already processed by model]";
 
 /**
- * Number of most-recent assistant turns whose preceding user/toolResult image blocks are
- * kept intact. Pruning these would diverge the request bytes from what the provider
- * cached on the previous turn, invalidating the prompt-cache prefix.
+ * Number of most-recent assistant turns whose preceding user/toolResult image
+ * blocks are kept intact. Counts all assistant turns, not just image-bearing
+ * ones, so text-only turns consume the window.
  */
 const PRESERVE_RECENT_ASSISTANT_TURNS = 3;
 
 /**
- * Idempotent cleanup for legacy sessions that persisted image blocks in history.
- * Called each run; mutates only user turns that are older than
- * {@link PRESERVE_RECENT_ASSISTANT_TURNS} assistant replies so recent turns remain
- * byte-identical for prompt caching.
+ * Idempotent cleanup that prunes image blocks from older turns to limit
+ * persisted context growth. Called each run; mutates only user/toolResult
+ * turns that are older than
+ * {@link PRESERVE_RECENT_ASSISTANT_TURNS} assistant replies. Skipping recent
+ * turns also reduces prompt-cache churn, though prefix stability additionally
+ * depends on the replay sanitizer being idempotent.
  */
 export function pruneProcessedHistoryImages(messages: AgentMessage[]): boolean {
   let assistantSeen = 0;
