@@ -37,6 +37,11 @@ export function createTestPluginApi(api: TestPluginApiInput): OpenClawPluginApi 
     resolvePath(input: string) {
       return input;
     },
+    sessions: {
+      getEntry() { return undefined; },
+      async updateEntry() {},
+      async init() {},
+    },
     on() {},
     ...api,
   };
