@@ -180,6 +180,69 @@ describe("local media roots", () => {
     expect(roots.map(normalizeHostPath)).not.toContain(normalizeHostPath("/"));
   });
 
+  it("appends tools.message.mediaLocalRoots entries to agent-scoped roots", () => {
+    const stateDir = path.join("/tmp", "openclaw-extra-roots-state");
+    const roots = withStateDir(stateDir, () =>
+      getAgentScopedMediaLocalRoots(
+        { tools: { message: { mediaLocalRoots: ["/srv/n8n-files", "/data/images"] } } },
+        "ops",
+      ),
+    );
+    expectNormalizedRootsContain(roots, ["/srv/n8n-files", "/data/images"]);
+    // Default roots should still be present.
+    expectNormalizedRootsContain(roots, [
+      path.join(stateDir, "media"),
+      path.join(stateDir, "workspace"),
+    ]);
+  });
+
+  it("skips empty, whitespace-only, and relative entries in tools.message.mediaLocalRoots", () => {
+    const stateDir = path.join("/tmp", "openclaw-empty-roots-state");
+    const roots = withStateDir(stateDir, () =>
+      getAgentScopedMediaLocalRoots({
+        tools: { message: { mediaLocalRoots: ["", "  ", "relative/path", "/valid/path"] } },
+      }),
+    );
+    expectNormalizedRootsContain(roots, ["/valid/path"]);
+    expect(roots).not.toContain("");
+    expect(roots).not.toContain("  ");
+    // Relative paths must be rejected, not silently resolved against CWD.
+    const normalizedRoots = roots.map(normalizeHostPath);
+    expect(normalizedRoots).not.toContain(normalizeHostPath(path.resolve("relative/path")));
+  });
+
+  it("does not duplicate roots when config overlaps with defaults", () => {
+    const stateDir = path.join("/tmp", "openclaw-dup-roots-state");
+    const mediaDir = path.join(stateDir, "media");
+    const roots = withStateDir(stateDir, () =>
+      getAgentScopedMediaLocalRoots({ tools: { message: { mediaLocalRoots: [mediaDir] } } }),
+    );
+    const normalizedRoots = roots.map((r) => path.normalize(path.resolve(r)));
+    const occurrences = normalizedRoots.filter((r) => r === path.normalize(path.resolve(mediaDir)));
+    expect(occurrences).toHaveLength(1);
+  });
+
+  it("returns default roots when tools.message.mediaLocalRoots is absent", () => {
+    const stateDir = path.join("/tmp", "openclaw-no-extra-roots-state");
+    const withExtra = withStateDir(stateDir, () =>
+      getAgentScopedMediaLocalRoots({ tools: { message: {} } }, "ops"),
+    );
+    const withoutConfig = withStateDir(stateDir, () => getAgentScopedMediaLocalRoots({}, "ops"));
+    expect(withExtra).toEqual(withoutConfig);
+  });
+
+  it("propagates tools.message.mediaLocalRoots through getAgentScopedMediaLocalRootsForSources", () => {
+    const stateDir = path.join("/tmp", "openclaw-sources-extra-roots-state");
+    const roots = withStateDir(stateDir, () =>
+      getAgentScopedMediaLocalRootsForSources({
+        cfg: { tools: { message: { mediaLocalRoots: ["/opt/media"] } } },
+        agentId: "ops",
+        mediaSources: ["/opt/media/photo.png"],
+      }),
+    );
+    expectNormalizedRootsContain(roots, ["/opt/media"]);
+  });
+
   it("includes the config media root when legacy state and config dirs diverge", () => {
     const homeRoot = path.join(os.tmpdir(), "openclaw-legacy-home-test");
     const roots = buildMediaLocalRoots(

@@ -15664,6 +15664,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 },
                 additionalProperties: false,
               },
+              mediaLocalRoots: {
+                type: "array",
+                items: {
+                  type: "string",
+                },
+              },
             },
             additionalProperties: false,
           },
@@ -21344,6 +21350,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "tools.message.broadcast.enabled": {
       label: "Enable Message Broadcast",
       help: "Enable broadcast action (default: true).",
+      tags: ["tools"],
+    },
+    "tools.message.mediaLocalRoots": {
+      label: "Additional Media Directories",
+      help: "Extra local directories the message tool can read media from (absolute paths).",
       tags: ["tools"],
     },
     "tools.web.search.enabled": {

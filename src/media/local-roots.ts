@@ -2,6 +2,7 @@ import path from "node:path";
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
+import { logVerbose } from "../globals.js";
 import { resolvePreferredOpenClawTmpDir } from "../infra/tmp-openclaw-dir.js";
 import { resolveConfigDir } from "../utils.js";
 
@@ -45,21 +46,56 @@ export function getDefaultMediaLocalRoots(): readonly string[] {
   return buildMediaLocalRoots(resolveStateDir(), resolveConfigDir());
 }
 
+function validateMediaLocalRoot(entry: unknown): string | null {
+  if (typeof entry !== "string") {
+    return null;
+  }
+  const trimmed = entry.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  if (!path.isAbsolute(trimmed)) {
+    logVerbose(
+      `tools.message.mediaLocalRoots: skipping relative path "${trimmed}" (must be absolute)`,
+    );
+    return null;
+  }
+  return path.resolve(trimmed);
+}
+
+function resolveConfigMediaLocalRoots(cfg: OpenClawConfig): readonly string[] {
+  const configured = cfg.tools?.message?.mediaLocalRoots;
+  if (!Array.isArray(configured) || configured.length === 0) {
+    return [];
+  }
+  const resolved: string[] = [];
+  for (const entry of configured) {
+    const validated = validateMediaLocalRoot(entry);
+    if (validated) {
+      resolved.push(validated);
+    }
+  }
+  return resolved;
+}
+
 export function getAgentScopedMediaLocalRoots(
   cfg: OpenClawConfig,
   agentId?: string,
 ): readonly string[] {
   const roots = buildMediaLocalRoots(resolveStateDir(), resolveConfigDir());
-  if (!agentId?.trim()) {
-    return roots;
+  if (agentId?.trim()) {
+    const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
+    if (workspaceDir) {
+      const normalizedWorkspaceDir = path.resolve(workspaceDir);
+      if (!roots.includes(normalizedWorkspaceDir)) {
+        roots.push(normalizedWorkspaceDir);
+      }
+    }
   }
-  const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
-  if (!workspaceDir) {
-    return roots;
-  }
-  const normalizedWorkspaceDir = path.resolve(workspaceDir);
-  if (!roots.includes(normalizedWorkspaceDir)) {
-    roots.push(normalizedWorkspaceDir);
+  for (const extra of resolveConfigMediaLocalRoots(cfg)) {
+    if (!roots.includes(extra)) {
+      roots.push(extra);
+    }
   }
   return roots;
 }
