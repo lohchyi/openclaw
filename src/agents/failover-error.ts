@@ -203,7 +203,7 @@ export function collectErrorChainMessages(err: unknown): string[] {
  * First non-empty message along the `.cause` / `.error` chain (same walk as
  * {@link normalizeErrorSignal} / {@link getErrorMessage}).
  */
-export function getAggregatedErrorMessage(err: unknown): string {
+export function getFirstChainErrorMessage(err: unknown): string {
   return getErrorMessage(err);
 }
 
