@@ -109,6 +109,7 @@ export const ChannelsSchema: z.ZodType<ChannelsConfig | undefined> = z
         groupPolicy: GroupPolicySchema.optional(),
         contextVisibility: ContextVisibilityModeSchema.optional(),
         heartbeat: ChannelHeartbeatVisibilitySchema,
+        defaultChannel: z.string().optional(),
       })
       .strict()
       .optional(),
