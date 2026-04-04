@@ -11,17 +11,17 @@ const MEMORY_TAG_QUICK_RE = /<\s*\/?\s*relevant[-_]memories\b/i;
  * closing tag, or to end-of-string if the stream was truncated mid-tag.
  */
 const TOOL_CALL_QUICK_RE = /<\s*\/?\s*(?:tool_call|function_calls?|tool_calls)\b/i;
-const TOOL_CALL_TAG_RE = /<\s*(\/?)\s*(tool_call|function_calls?|tool_calls)\b[^>]*>/gi;
+const TOOL_CALL_TAG_NAMES = new Set(["tool_call", "function_call", "function_calls", "tool_calls"]);
 
-function endsInsideDoubleQuotedString(text: string, start: number, end: number): boolean {
-  let inDoubleQuote = false;
+function endsInsideQuotedString(text: string, start: number, end: number): boolean {
+  let quoteChar: "'" | '"' | null = null;
   let isEscaped = false;
 
   for (let idx = start; idx < end; idx += 1) {
     const char = text[idx];
-    if (!inDoubleQuote) {
-      if (char === '"') {
-        inDoubleQuote = true;
+    if (quoteChar === null) {
+      if (char === '"' || char === "'") {
+        quoteChar = char;
       }
       continue;
     }
@@ -36,19 +36,71 @@ function endsInsideDoubleQuotedString(text: string, start: number, end: number):
       continue;
     }
 
-    if (char === '"') {
-      inDoubleQuote = false;
+    if (char === quoteChar) {
+      quoteChar = null;
     }
   }
 
-  return inDoubleQuote;
+  return quoteChar !== null;
+}
+
+interface ParsedToolCallTag {
+  end: number;
+  isClose: boolean;
+  isSelfClosing: boolean;
+  isTruncated: boolean;
+}
+
+function isToolCallBoundary(char: string | undefined): boolean {
+  return !char || !/[A-Za-z0-9_]/.test(char);
+}
+
+function parseToolCallTagAt(text: string, start: number): ParsedToolCallTag | null {
+  if (text[start] !== "<") {
+    return null;
+  }
+
+  let cursor = start + 1;
+  while (cursor < text.length && /\s/.test(text[cursor])) {
+    cursor += 1;
+  }
+
+  let isClose = false;
+  if (text[cursor] === "/") {
+    isClose = true;
+    cursor += 1;
+    while (cursor < text.length && /\s/.test(text[cursor])) {
+      cursor += 1;
+    }
+  }
+
+  const nameStart = cursor;
+  while (cursor < text.length && /[A-Za-z_]/.test(text[cursor])) {
+    cursor += 1;
+  }
+
+  const tagName = text.slice(nameStart, cursor).toLowerCase();
+  if (!TOOL_CALL_TAG_NAMES.has(tagName) || !isToolCallBoundary(text[cursor])) {
+    return null;
+  }
+
+  const closeIndex = text.indexOf(">", cursor);
+  if (closeIndex === -1) {
+    return { end: text.length, isClose, isSelfClosing: false, isTruncated: true };
+  }
+
+  return {
+    end: closeIndex + 1,
+    isClose,
+    isSelfClosing: !isClose && /\/\s*$/.test(text.slice(cursor, closeIndex)),
+    isTruncated: false,
+  };
 }
 
 function stripToolCallXmlTags(text: string): string {
   if (!text || !TOOL_CALL_QUICK_RE.test(text)) {
     return text;
   }
-  TOOL_CALL_TAG_RE.lastIndex = 0;
 
   const codeRegions = findCodeRegions(text);
   let result = "";
@@ -56,26 +108,32 @@ function stripToolCallXmlTags(text: string): string {
   let inToolCallBlock = false;
   let toolCallContentStart = 0;
 
-  for (const match of text.matchAll(TOOL_CALL_TAG_RE)) {
-    const idx = match.index ?? 0;
-    if (isInsideCode(idx, codeRegions)) {
+  for (let idx = 0; idx < text.length; idx += 1) {
+    if (text[idx] !== "<" || isInsideCode(idx, codeRegions)) {
       continue;
     }
 
-    const isClose = match[1] === "/";
-    const isSelfClosing = match[0].endsWith("/>");
+    const tag = parseToolCallTagAt(text, idx);
+    if (!tag) {
+      continue;
+    }
 
     if (!inToolCallBlock) {
       result += text.slice(lastIndex, idx);
-      if (!isClose && !isSelfClosing) {
+      if (!tag.isClose && !tag.isSelfClosing) {
         inToolCallBlock = true;
-        toolCallContentStart = idx + match[0].length;
+        toolCallContentStart = tag.end;
+        if (tag.isTruncated) {
+          lastIndex = text.length;
+          break;
+        }
       }
-    } else if (isClose && !endsInsideDoubleQuotedString(text, toolCallContentStart, idx)) {
+    } else if (tag.isClose && !endsInsideQuotedString(text, toolCallContentStart, idx)) {
       inToolCallBlock = false;
     }
 
-    lastIndex = idx + match[0].length;
+    lastIndex = tag.end;
+    idx = Math.max(idx, tag.end - 1);
   }
 
   if (!inToolCallBlock) {

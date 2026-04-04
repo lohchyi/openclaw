@@ -135,6 +135,23 @@ describe("stripAssistantInternalScaffolding", () => {
       );
     });
 
+    it("does not close early on </tool_call> text inside single-quoted payload strings", () => {
+      expectVisibleText(
+        [
+          "prefix",
+          "<tool_call>",
+          "{'html':'</tool_call> leak','tail':'still hidden'}",
+          "</tool_call>",
+          "suffix",
+        ].join("\n"),
+        "prefix\n\nsuffix",
+      );
+    });
+
+    it("hides truncated <tool_call openings that never reach >", () => {
+      expectVisibleText('prefix\n<tool_call\n{"name":"find","arguments":{}}', "prefix\n");
+    });
+
     it("preserves tool-call tags inside fenced code blocks", () => {
       const input = [
         "```xml",
