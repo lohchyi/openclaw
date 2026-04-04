@@ -160,8 +160,15 @@ describe("stripAssistantInternalScaffolding", () => {
       expectVisibleText("Use <tool_call><arg> literally.", "Use <tool_call><arg> literally.");
     });
 
-    it("still strips XML-style tool-call payloads when they close structurally", () => {
-      expectVisibleText("prefix <tool_call><arg>secret</arg></tool_call> suffix", "prefix  suffix");
+    it("preserves literal XML-style paired tool_call examples in prose", () => {
+      expectVisibleText(
+        "prefix <tool_call><arg>secret</arg></tool_call> suffix",
+        "prefix <tool_call><arg>secret</arg></tool_call> suffix",
+      );
+    });
+
+    it("preserves truncated <tool_call mentions in prose", () => {
+      expectVisibleText("Use <tool_call to invoke tools.", "Use <tool_call to invoke tools.");
     });
 
     it("preserves tool-call tags inside fenced code blocks", () => {

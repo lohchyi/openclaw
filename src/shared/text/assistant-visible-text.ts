@@ -45,6 +45,7 @@ function endsInsideQuotedString(text: string, start: number, end: number): boole
 }
 
 interface ParsedToolCallTag {
+  contentStart: number;
   end: number;
   isClose: boolean;
   isSelfClosing: boolean;
@@ -55,51 +56,14 @@ function isToolCallBoundary(char: string | undefined): boolean {
   return !char || !/[A-Za-z0-9_]/.test(char);
 }
 
-function hasStructuralToolCallClose(
-  text: string,
-  start: number,
-  codeRegions: ReturnType<typeof findCodeRegions>,
-): boolean {
-  for (let idx = start; idx < text.length; idx += 1) {
-    if (text[idx] !== "<" || isInsideCode(idx, codeRegions)) {
-      continue;
-    }
-
-    const tag = parseToolCallTagAt(text, idx);
-    if (!tag) {
-      continue;
-    }
-    if (tag.isClose && !endsInsideQuotedString(text, start, idx)) {
-      return true;
-    }
-    if (tag.isTruncated) {
-      return false;
-    }
-
-    idx = Math.max(idx, tag.end - 1);
-  }
-
-  return false;
-}
-
-function looksLikeToolCallPayloadStart(
-  text: string,
-  start: number,
-  codeRegions: ReturnType<typeof findCodeRegions>,
-): boolean {
+function looksLikeToolCallPayloadStart(text: string, start: number): boolean {
   let cursor = start;
   while (cursor < text.length && /\s/.test(text[cursor])) {
     cursor += 1;
   }
 
   const nextChar = text[cursor];
-  if (nextChar === "{" || nextChar === "[") {
-    return true;
-  }
-  if (nextChar === "<") {
-    return hasStructuralToolCallClose(text, start, codeRegions);
-  }
-  return false;
+  return nextChar === "{" || nextChar === "[";
 }
 
 function parseToolCallTagAt(text: string, start: number): ParsedToolCallTag | null {
@@ -130,13 +94,21 @@ function parseToolCallTagAt(text: string, start: number): ParsedToolCallTag | nu
   if (!TOOL_CALL_TAG_NAMES.has(tagName) || !isToolCallBoundary(text[cursor])) {
     return null;
   }
+  const contentStart = cursor;
 
   const closeIndex = text.indexOf(">", cursor);
   if (closeIndex === -1) {
-    return { end: text.length, isClose, isSelfClosing: false, isTruncated: true };
+    return {
+      contentStart,
+      end: text.length,
+      isClose,
+      isSelfClosing: false,
+      isTruncated: true,
+    };
   }
 
   return {
+    contentStart,
     end: closeIndex + 1,
     isClose,
     isSelfClosing: !isClose && /\/\s*$/.test(text.slice(cursor, closeIndex)),
@@ -168,10 +140,9 @@ function stripToolCallXmlTags(text: string): string {
     if (!inToolCallBlock) {
       result += text.slice(lastIndex, idx);
       if (
-        tag.isTruncated ||
-        (!tag.isClose &&
-          !tag.isSelfClosing &&
-          looksLikeToolCallPayloadStart(text, tag.end, codeRegions))
+        !tag.isClose &&
+        !tag.isSelfClosing &&
+        looksLikeToolCallPayloadStart(text, tag.isTruncated ? tag.contentStart : tag.end)
       ) {
         inToolCallBlock = true;
         toolCallContentStart = tag.end;
