@@ -63,6 +63,8 @@ import {
 import {
   downgradeOpenAIFunctionCallReasoningPairs,
   isCloudCodeAssistFormatError,
+  resolveBootstrapContinuationMaxChars,
+  resolveBootstrapContinuationTotalMaxChars,
   resolveBootstrapMaxChars,
   resolveBootstrapPromptTruncationWarningMode,
   resolveBootstrapTotalMaxChars,
@@ -357,6 +359,18 @@ export async function runEmbeddedAttempt(
     });
 
     const sessionLabel = params.sessionKey ?? params.sessionId;
+    // Check if session file exists before lock — on continuation turns, use
+    // reduced bootstrap budgets to save context window space (~75% reduction).
+    const isContinuation = await fs
+      .stat(params.sessionFile)
+      .then(() => true)
+      .catch(() => false);
+    const bootstrapMaxChars = isContinuation
+      ? resolveBootstrapContinuationMaxChars(params.config)
+      : resolveBootstrapMaxChars(params.config);
+    const bootstrapTotalMaxChars = isContinuation
+      ? resolveBootstrapContinuationTotalMaxChars(params.config)
+      : resolveBootstrapTotalMaxChars(params.config);
     const { bootstrapFiles: hookAdjustedBootstrapFiles, contextFiles } =
       await resolveBootstrapContextForRun({
         workspaceDir: effectiveWorkspace,
@@ -366,9 +380,9 @@ export async function runEmbeddedAttempt(
         warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
         contextMode: params.bootstrapContextMode,
         runKind: params.bootstrapContextRunKind,
+        maxChars: bootstrapMaxChars,
+        totalMaxChars: bootstrapTotalMaxChars,
       });
-    const bootstrapMaxChars = resolveBootstrapMaxChars(params.config);
-    const bootstrapTotalMaxChars = resolveBootstrapTotalMaxChars(params.config);
     const bootstrapAnalysis = analyzeBootstrapBudget({
       files: buildBootstrapInjectionStats({
         bootstrapFiles: hookAdjustedBootstrapFiles,
