@@ -1,4 +1,6 @@
+import { readSessionMessages } from "../../gateway/session-utils.js";
 import { shouldLogVerbose } from "../../globals.js";
+import { emitAgentEvent } from "../../infra/agent-events.js";
 import { isTruthyEnvValue } from "../../infra/env.js";
 import { requestHeartbeatNow as requestHeartbeatNowImpl } from "../../infra/heartbeat-wake.js";
 import { sanitizeHostExecEnv } from "../../infra/host-env-security.js";
@@ -9,6 +11,7 @@ import { prependBootstrapPromptWarning } from "../bootstrap-budget.js";
 import { parseCliOutput, type CliOutput } from "../cli-output.js";
 import { FailoverError, resolveFailoverStatus } from "../failover-error.js";
 import { classifyFailoverReason } from "../pi-embedded-helpers.js";
+import { injectClaudeCliArgs } from "./claude-cli-defaults.js";
 import {
   appendImagePathsToPrompt,
   buildCliSupervisorScopeKey,
@@ -92,14 +95,61 @@ export async function executePreparedCliRun(
     backend,
     cliSessionId: cliSessionIdToUse,
   });
-  const useResume = Boolean(
-    cliSessionIdToUse && resolvedSessionId && backend.resumeArgs && backend.resumeArgs.length > 0,
-  );
-  const systemPromptArg = resolveSystemPromptUsage({
+  const isManagedMode = backend.sessionMode === "managed";
+  const useResume =
+    !isManagedMode &&
+    Boolean(
+      cliSessionIdToUse && resolvedSessionId && backend.resumeArgs && backend.resumeArgs.length > 0,
+    );
+  let systemPromptArg = resolveSystemPromptUsage({
     backend,
-    isNewSession: isNew,
+    isNewSession: isManagedMode ? true : isNew,
     systemPrompt: context.systemPrompt,
   });
+
+  if (isManagedMode && params.sessionId && params.sessionFile) {
+    try {
+      const sessionMessages = readSessionMessages(params.sessionId, undefined, params.sessionFile);
+      if (sessionMessages.length > 0) {
+        const MAX_HISTORY_CHARS = 80_000;
+        const historyLines: string[] = [];
+        let totalChars = 0;
+        for (const msg of (sessionMessages as Array<{ role: string; content: unknown }>).slice(
+          -60,
+        )) {
+          const role =
+            msg.role === "assistant" ? "Assistant" : msg.role === "user" ? "User" : "System";
+          const textParts = Array.isArray(msg.content)
+            ? (msg.content as Array<{ type: string; text?: string }>)
+                .filter((b) => b.type === "text")
+                .map((b) => b.text ?? "")
+            : typeof msg.content === "string"
+              ? [msg.content]
+              : [];
+          const text = textParts.join("\n").trim();
+          if (!text) {
+            continue;
+          }
+          const truncated = text.length > 4000 ? text.slice(0, 4000) + "\n... [truncated]" : text;
+          if (totalChars + truncated.length > MAX_HISTORY_CHARS) {
+            break;
+          }
+          historyLines.push(`[${role}]: ${truncated}`);
+          totalChars += truncated.length;
+        }
+        if (historyLines.length > 0) {
+          const historyBlock = historyLines.join("\n\n");
+          const baseSystem = systemPromptArg ?? context.systemPrompt ?? "";
+          systemPromptArg = `${baseSystem}\n\n<conversation_history>\n${historyBlock}\n</conversation_history>\n\nThe above is the conversation history. The user's new message follows as the prompt. Continue the conversation naturally.`;
+          cliBackendLog.info(
+            `cli managed: injected ${historyLines.length}/${sessionMessages.length} messages (${totalChars} chars) into system prompt`,
+          );
+        }
+      }
+    } catch (err) {
+      cliBackendLog.warn(`cli managed history injection failed: ${String(err)}`);
+    }
+  }
 
   let imagePaths: string[] | undefined;
   let cleanupImages: (() => Promise<void>) | undefined;
@@ -124,7 +174,8 @@ export async function executePreparedCliRun(
     prompt,
   });
   const stdinPayload = stdin ?? "";
-  const baseArgs = useResume ? (backend.resumeArgs ?? backend.args ?? []) : (backend.args ?? []);
+  const rawBaseArgs = useResume ? (backend.resumeArgs ?? backend.args ?? []) : (backend.args ?? []);
+  const baseArgs = injectClaudeCliArgs(rawBaseArgs, context.backendResolved.id, backend);
   const resolvedArgs = useResume
     ? baseArgs.map((entry) => entry.replaceAll("{sessionId}", resolvedSessionId ?? ""))
     : baseArgs;
@@ -191,6 +242,41 @@ export async function executePreparedCliRun(
         cliSessionId: useResume ? resolvedSessionId : undefined,
       });
 
+      const streamedChunks: string[] = [];
+      let stdoutBuffer = "";
+      const isJsonlMode =
+        (useResume ? (backend.resumeOutput ?? backend.output) : backend.output) === "jsonl";
+      const onStdoutStream = isJsonlMode
+        ? (chunk: string) => {
+            stdoutBuffer += chunk;
+            const lines = stdoutBuffer.split(/\r?\n/g);
+            stdoutBuffer = lines.pop() ?? "";
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed) {
+                continue;
+              }
+              streamedChunks.push(trimmed);
+              try {
+                const parsed = JSON.parse(trimmed);
+                if (parsed.type === "assistant" && parsed.message?.content) {
+                  for (const block of parsed.message.content) {
+                    if (block.type === "text" && block.text && params.runId) {
+                      emitAgentEvent({
+                        runId: params.runId,
+                        stream: "assistant",
+                        data: { text: block.text },
+                      });
+                    }
+                  }
+                }
+              } catch {
+                // Ignore parse errors for partial lines.
+              }
+            }
+          }
+        : undefined;
+
       const managedRun = await supervisor.spawn({
         sessionId: params.sessionId,
         backendId: context.backendResolved.id,
@@ -203,10 +289,13 @@ export async function executePreparedCliRun(
         cwd: context.workspaceDir,
         env,
         input: stdinPayload,
+        ...(onStdoutStream ? { captureOutput: false, onStdout: onStdoutStream } : {}),
       });
       const result = await managedRun.wait();
 
-      const stdout = result.stdout.trim();
+      const stdout = onStdoutStream
+        ? [...streamedChunks, stdoutBuffer.trim()].filter(Boolean).join("\n")
+        : result.stdout.trim();
       const stderr = result.stderr.trim();
       if (logOutputText) {
         if (stdout) {
