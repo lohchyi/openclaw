@@ -38,6 +38,29 @@ export function failIfNixDaemonInstallMode(
   return true;
 }
 
+export function failIfSudoInstall(
+  fail: (message: string, hints?: string[]) => void,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (process.platform !== "linux") {
+    return false;
+  }
+  const sudoUser = env.SUDO_USER?.trim();
+  if (!sudoUser || sudoUser === "root") {
+    return false;
+  }
+  if (process.getuid?.() !== 0) {
+    return false;
+  }
+  fail("Run 'openclaw gateway install' as your regular user — sudo is not needed.", [
+    "Systemd user services install to ~/.config/systemd/user/ and do not require root.",
+    `Re-run without sudo: openclaw gateway install`,
+    `To keep the gateway running after logout, run separately:`,
+    `  sudo loginctl enable-linger ${sudoUser}`,
+  ]);
+  return true;
+}
+
 export function createCliStatusTextStyles() {
   const rich = isRich();
   return {
