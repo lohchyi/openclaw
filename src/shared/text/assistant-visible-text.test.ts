@@ -231,12 +231,23 @@ describe("stripStructuralContamination", () => {
     expectClean(input, input);
   });
 
-  it("strips schema envelope leaks", () => {
+  it("preserves manifest schema lines in legitimate JSON examples", () => {
     const input = [
-      '"schema": "openclaw.inbound_meta.v1",',
-      'Real content.',
+      'Use this manifest snippet:',
+      '{',
+      '  "schema": "openclaw.plugin_manifest.v1",',
+      '  "name": "demo-plugin"',
+      '}',
     ].join("\n");
-    expectClean(input, "Real content.");
+    expectClean(input, input);
+  });
+
+  it("preserves legitimate all-rights-reserved sentences", () => {
+    const input = [
+      'In legal text, the sentence "All rights reserved." can be required.',
+      'Keep it exactly as written.',
+    ].join("\n");
+    expectClean(input, input);
   });
 
   it("returns short text unchanged", () => {

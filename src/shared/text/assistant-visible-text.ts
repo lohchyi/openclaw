@@ -168,10 +168,7 @@ const CONTAM_CODE_DEBRIS_RE =
 
 /** Matches copyright / powered-by / notification-settings footers that leaked. */
 const CONTAM_FOOTER_RE =
-  /(?:^|\n)(?:Copyright ©|Powered by|Manage your notification settings|All rights reserved\.).*$/gim;
-
-/** Matches the OpenClaw-style schema envelope that sometimes leaks. */
-const CONTAM_SCHEMA_RE = /"schema"\s*:\s*"openclaw\.[^"]+"/g;
+  /(?:^|\n)(?:Copyright ©|Powered by|Manage your notification settings).*$/gim;
 
 function isInsideAnyCodeRegion(start: number, end: number, text: string): boolean {
   const codeRegions = findCodeRegions(text);
@@ -212,13 +209,7 @@ function stripStructuralContamination(text: string): string {
   // 5. Strip leaked footer lines (copyright, powered-by, etc.)
   result = result.replace(CONTAM_FOOTER_RE, "");
 
-  // 6. Strip schema envelope leaks
-  result = result.replace(CONTAM_SCHEMA_RE, (match, offset) => {
-    if (isInsideAnyCodeRegion(offset, offset + match.length, result)) return match;
-    return "";
-  });
-
-  // 7. Collapse excessive blank lines left behind
+  // 6. Collapse excessive blank lines left behind
   result = result.replace(/\n{3,}/g, "\n\n");
 
   return result.trim();
