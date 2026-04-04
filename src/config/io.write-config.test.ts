@@ -6,9 +6,6 @@ import type { PluginManifestRecord, PluginManifestRegistry } from "../plugins/ma
 import { createConfigIO } from "./io.js";
 import type { OpenClawConfig } from "./types.js";
 
-type LoadPluginManifestRegistry =
-  typeof import("../plugins/manifest-registry.js").loadPluginManifestRegistry;
-
 // Mock the plugin manifest registry so we can register a fake channel whose
 // AJV JSON Schema carries a `default` value.  This lets the #56772 regression
 // test exercise the exact code path that caused the bug: AJV injecting
