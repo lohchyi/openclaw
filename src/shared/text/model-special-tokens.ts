@@ -18,6 +18,14 @@ import { findCodeRegions, isInsideCode } from "./code-regions.js";
 // Match both ASCII pipe <|...|> and full-width pipe <｜...｜> (U+FF5C) variants.
 const MODEL_SPECIAL_TOKEN_RE = /<[|｜][^|｜]*[|｜]>/g;
 
+function overlapsCodeRegion(
+  start: number,
+  end: number,
+  codeRegions: { start: number; end: number }[],
+): boolean {
+  return codeRegions.some((region) => start < region.end && end > region.start);
+}
+
 export function stripModelSpecialTokens(text: string): string {
   if (!text) {
     return text;
@@ -28,7 +36,11 @@ export function stripModelSpecialTokens(text: string): string {
   MODEL_SPECIAL_TOKEN_RE.lastIndex = 0;
 
   const codeRegions = findCodeRegions(text);
-  return text.replace(MODEL_SPECIAL_TOKEN_RE, (match, offset) =>
-    isInsideCode(offset, codeRegions) ? match : " ",
-  );
+  return text.replace(MODEL_SPECIAL_TOKEN_RE, (match, offset) => {
+    const start = offset;
+    const end = start + match.length;
+    return isInsideCode(start, codeRegions) || overlapsCodeRegion(start, end, codeRegions)
+      ? match
+      : " ";
+  });
 }

@@ -222,5 +222,14 @@ describe("stripAssistantInternalScaffolding", () => {
         "The token `<|assistant|>` marks the start.",
       );
     });
+
+    it("preserves malformed tokens that end inside inline code spans", () => {
+      expectVisibleText("Before <|token `code|>` after", "Before <|token `code|>` after");
+    });
+
+    it("preserves malformed tokens that end inside fenced code blocks", () => {
+      const input = ["Before <|token", "```js", "const x = 1;|>", "```", "after"].join("\n");
+      expectVisibleText(input, input);
+    });
   });
 });
