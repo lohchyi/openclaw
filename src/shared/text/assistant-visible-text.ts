@@ -55,14 +55,51 @@ function isToolCallBoundary(char: string | undefined): boolean {
   return !char || !/[A-Za-z0-9_]/.test(char);
 }
 
-function looksLikeToolCallPayloadStart(text: string, start: number): boolean {
+function hasStructuralToolCallClose(
+  text: string,
+  start: number,
+  codeRegions: ReturnType<typeof findCodeRegions>,
+): boolean {
+  for (let idx = start; idx < text.length; idx += 1) {
+    if (text[idx] !== "<" || isInsideCode(idx, codeRegions)) {
+      continue;
+    }
+
+    const tag = parseToolCallTagAt(text, idx);
+    if (!tag) {
+      continue;
+    }
+    if (tag.isClose && !endsInsideQuotedString(text, start, idx)) {
+      return true;
+    }
+    if (tag.isTruncated) {
+      return false;
+    }
+
+    idx = Math.max(idx, tag.end - 1);
+  }
+
+  return false;
+}
+
+function looksLikeToolCallPayloadStart(
+  text: string,
+  start: number,
+  codeRegions: ReturnType<typeof findCodeRegions>,
+): boolean {
   let cursor = start;
   while (cursor < text.length && /\s/.test(text[cursor])) {
     cursor += 1;
   }
 
   const nextChar = text[cursor];
-  return nextChar === "{" || nextChar === "[" || nextChar === "<";
+  if (nextChar === "{" || nextChar === "[") {
+    return true;
+  }
+  if (nextChar === "<") {
+    return hasStructuralToolCallClose(text, start, codeRegions);
+  }
+  return false;
 }
 
 function parseToolCallTagAt(text: string, start: number): ParsedToolCallTag | null {
@@ -132,7 +169,9 @@ function stripToolCallXmlTags(text: string): string {
       result += text.slice(lastIndex, idx);
       if (
         tag.isTruncated ||
-        (!tag.isClose && !tag.isSelfClosing && looksLikeToolCallPayloadStart(text, tag.end))
+        (!tag.isClose &&
+          !tag.isSelfClosing &&
+          looksLikeToolCallPayloadStart(text, tag.end, codeRegions))
       ) {
         inToolCallBlock = true;
         toolCallContentStart = tag.end;

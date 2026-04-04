@@ -156,6 +156,14 @@ describe("stripAssistantInternalScaffolding", () => {
       expectVisibleText("Use <tool_call> to invoke tools.", "Use <tool_call> to invoke tools.");
     });
 
+    it("preserves XML-style explanations after lone <tool_call> tags", () => {
+      expectVisibleText("Use <tool_call><arg> literally.", "Use <tool_call><arg> literally.");
+    });
+
+    it("still strips XML-style tool-call payloads when they close structurally", () => {
+      expectVisibleText("prefix <tool_call><arg>secret</arg></tool_call> suffix", "prefix  suffix");
+    });
+
     it("preserves tool-call tags inside fenced code blocks", () => {
       const input = [
         "```xml",
