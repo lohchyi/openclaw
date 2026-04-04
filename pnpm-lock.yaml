@@ -661,6 +661,8 @@ importers:
         specifier: ^8.1.2
         version: 8.1.2(@twurple/auth@8.1.2)
 
+  extensions/typecast: {}
+
   extensions/venice: {}
 
   extensions/vercel-ai-gateway: {}
