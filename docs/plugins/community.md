@@ -84,6 +84,18 @@ and files.
 openclaw plugins install @tencent-connect/openclaw-qqbot
 ```
 
+### WeChat
+
+Connect OpenClaw to WeChat personal accounts via WeChatPadPro (iPad protocol).
+Supports text, image, and file exchange with keyword-triggered conversations.
+
+- **npm:** `@icesword760/openclaw-wechat`
+- **repo:** [github.com/icesword0760/openclaw-wechat](https://github.com/icesword0760/openclaw-wechat)
+
+```bash
+openclaw plugins install @icesword760/openclaw-wechat
+```
+
 ### wecom
 
 WeCom channel plugin for OpenClaw by the Tencent WeCom team. Powered by
@@ -96,6 +108,20 @@ formatting, built-in access control, and document/meeting/messaging skills.
 
 ```bash
 openclaw plugins install @wecom/wecom-openclaw-plugin
+```
+
+### Workspace Sync & Backup
+
+Workspace cloud sync (mailbox, mirror, bisync modes) and encrypted backups
+via rclone. Supports Dropbox, Google Drive, OneDrive, S3, and 70+ providers.
+Includes inbox notifications with an interactive agent tool for filing incoming
+files. Zero LLM cost for sync operations.
+
+- **npm:** `openclaw-workspace-sync`
+- **repo:** [github.com/ashbrener/openclaw-workspace-sync](https://github.com/ashbrener/openclaw-workspace-sync)
+
+```bash
+openclaw plugins install openclaw-workspace-sync
 ```
 
 ## Submit your plugin
