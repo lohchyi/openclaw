@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stripAssistantInternalScaffolding } from "./assistant-visible-text.js";
+import { stripAssistantInternalScaffolding, stripStructuralContamination } from "./assistant-visible-text.js";
 
 describe("stripAssistantInternalScaffolding", () => {
   function expectVisibleText(input: string, expected: string) {
@@ -148,5 +148,93 @@ describe("stripAssistantInternalScaffolding", () => {
       return;
     }
     expectVisibleText(input, expected);
+  });
+});
+
+describe("stripStructuralContamination", () => {
+  function expectClean(input: string, expected: string) {
+    expect(stripStructuralContamination(input)).toBe(expected);
+  }
+
+  it("strips duplicated metadata JSON envelopes", () => {
+    const input = [
+      'Conversation info (untrusted metadata):',
+      '```json',
+      '{',
+      '  "message_id": "9052",',
+      '  "sender_id": "1782981446"',
+      '}',
+      '```',
+      '{json}',
+      '{',
+      '  "message_id": "9053",',
+      '  "sender_id": "1782981446"',
+      '}',
+      '```stripStructuralContamination()stripStructuralContamination()```',
+      'The actual answer starts here.',
+    ].join("\n");
+    expectClean(input, "The actual answer starts here.");
+  });
+
+  it("strips leaked CSS font-family blocks", () => {
+    const input = [
+      'p {',
+      'color:#000;',
+      'font-family: Geist,-apple-system,system-ui,BlinkMacSystemFont;',
+      '}',
+      'Clean text remains.',
+    ].join("\n");
+    expectClean(input, "Clean text remains.");
+  });
+
+  it("strips leaked copyright footer lines", () => {
+    const input = [
+      'Some real text.',
+      '',
+      'Copyright © 2026 Vercel Inc. All rights reserved.',
+      '440 N Barranca Ave #4133 Covina, CA 91723',
+      'Manage your notification settings',
+    ].join("\n");
+    expectClean(input, "Some real text.");
+  });
+
+  it("strips repeated code debris", () => {
+    const input = [
+      'Real reply here.',
+      '',
+      '.copyOf(randID));',
+      '',
+      'More real content.',
+    ].join("\n");
+    expectClean(input, "Real reply here.\n\nMore real content.");
+  });
+
+  it("preserves legitimate code fences", () => {
+    const input = [
+      '```js',
+      'const x = 1;',
+      'const y = 2;',
+      '```',
+      '',
+      'Explanation text.',
+    ].join("\n");
+    expectClean(input, input);
+  });
+
+  it("strips schema envelope leaks", () => {
+    const input = [
+      '"schema": "openclaw.inbound_meta.v1",',
+      'Real content.',
+    ].join("\n");
+    expectClean(input, "Real content.");
+  });
+
+  it("returns short text unchanged", () => {
+    expect(stripStructuralContamination("Hi")).toBe("Hi");
+  });
+
+  it("collapses excessive blank lines after cleanup", () => {
+    const input = "Some real text that is long enough to pass the guard." + "\n".repeat(5) + "More text after the gap.";
+    expect(stripStructuralContamination(input)).toBe("Some real text that is long enough to pass the guard.\n\nMore text after the gap.");
   });
 });

@@ -133,8 +133,101 @@ function stripLeakedReasoningPreamble(text: string): string {
   return text;
 }
 
+// ---------------------------------------------------------------------------
+// Structural contamination detector
+// Catches garbled reasoning bleed that the preamble stripper misses — duplicated
+// metadata blocks, system/instruction fragments, code debris, CSS leaks, etc.
+// ---------------------------------------------------------------------------
+
+/** Matches a Conversation-info / Sender / metadata JSON block that leaked into text. */
+const CONTAM_METADATA_BLOCK_RE =
+  /(?:^|\n)(?:Conversation info|Sender|System:|Inbound Context)[^]*?(?:```\s*\n)?/gi;
+
+/** Matches repeated `"key": "value"` JSON lines not inside code fences. */
+const CONTAM_JSON_LINES_RE = /(?:^|\n)\s*"[\w_]+"\s*:\s*"[^"]*"/g;
+
+/** Matches blocks that look like duplicated conversation metadata envelopes. */
+const CONTAM_ENVELOPE_RE =
+  /\{\s*"(?:message_id|sender_id|schema)"[^}]*\}(?:\s*\{\s*"(?:message_id|sender_id|label|name|username)"[^}]*\})+/gs;
+
+/** Matches CSS/HTML-style debris (font-family declarations, color definitions, etc.). */
+const CONTAM_CSS_RE =
+  /(?:^|\n)\s*(?:[a-z-]+\s*:\s*[^;]+;\s*){3,}(?:\n|$)/gm;
+
+/** Matches repeated structural markers like ````{json}` or repeated backtick fences. */
+const CONTAM_FENCE_RE = /```[^`\n]*```/g;
+
+/** Matches lines that are purely code-like debris (e.g. `.copyOf(randID));`). */
+const CONTAM_CODE_DEBRIS_RE =
+  /(?:^|\n)\s*(?:\.\w+\([^)]*\)\)?;?|\w+\.\w+\([^)]*\)\)?;?|\}\s*\)?\s*;?\s*$)/gm;
+
+/** Matches copyright / powered-by / notification-settings footers that leaked. */
+const CONTAM_FOOTER_RE =
+  /(?:^|\n)(?:Copyright ©|Powered by|Manage your notification settings|All rights reserved\.).*$/gim;
+
+/** Matches the OpenClaw-style schema envelope that sometimes leaks. */
+const CONTAM_SCHEMA_RE = /"schema"\s*:\s*"openclaw\.[^"]+"/g;
+
+function stripStructuralContamination(text: string): string {
+  if (!text || text.length < 50) {
+    return text;
+  }
+
+  const codeRegions = findCodeRegions(text);
+
+  // Build a mask of protected regions (code fences)
+  function isProtected(start: number, end: number): boolean {
+    for (const region of codeRegions) {
+      if (start < region.end && end > region.start) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // 1. Strip duplicated metadata JSON envelopes
+  let result = text.replace(CONTAM_ENVELOPE_RE, (match, offset) => {
+    if (isProtected(offset, offset + match.length)) return match;
+    return "";
+  });
+
+  // 2. Strip CSS/HTML debris blocks
+  result = result.replace(CONTAM_CSS_RE, (match, offset) => {
+    if (isProtected(offset, offset + match.length)) return match;
+    return "";
+  });
+
+  // 3. Strip empty/repeated fence markers
+  result = result.replace(CONTAM_FENCE_RE, "");
+
+  // 4. Strip leaked code debris lines
+  result = result.replace(CONTAM_CODE_DEBRIS_RE, (match, offset) => {
+    if (isProtected(offset, offset + match.length)) return match;
+    return "";
+  });
+
+  // 5. Strip leaked footer lines (copyright, powered-by, etc.)
+  result = result.replace(CONTAM_FOOTER_RE, "");
+
+  // 6. Strip schema envelope leaks
+  result = result.replace(CONTAM_SCHEMA_RE, (match, offset) => {
+    if (isProtected(offset, offset + match.length)) return match;
+    return "";
+  });
+
+  // 7. Collapse excessive blank lines left behind
+  result = result.replace(/\n{3,}/g, "\n\n");
+
+  return result.trim();
+}
+
 export function stripAssistantInternalScaffolding(text: string): string {
   const withoutReasoning = stripReasoningTagsFromText(text, { mode: "preserve", trim: "start" });
   const withoutMemories = stripRelevantMemoriesTags(withoutReasoning);
-  return stripLeakedReasoningPreamble(withoutMemories).trimStart();
+  const withoutPreamble = stripLeakedReasoningPreamble(withoutMemories);
+  const withoutContamination = stripStructuralContamination(withoutPreamble);
+  return withoutContamination.trimStart();
 }
+
+// Expose for testing
+export { stripStructuralContamination };
