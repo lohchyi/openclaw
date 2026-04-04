@@ -3,6 +3,7 @@ import type { OpenClawConfig } from "../../config/config.js";
 import { applyPluginAutoEnable } from "../../config/plugin-auto-enable.js";
 import { resolveRuntimePluginRegistry } from "../../plugins/loader.js";
 import {
+  getActivePluginChannelRegistry,
   getActivePluginChannelRegistryVersion,
   getActivePluginRegistry,
 } from "../../plugins/runtime.js";
@@ -20,6 +21,16 @@ export function bootstrapOutboundChannelPlugin(params: {
 }): void {
   const cfg = params.cfg;
   if (!cfg) {
+    return;
+  }
+
+  // Prefer the pinned channel registry when available so subagent registry
+  // swaps do not trigger unnecessary bootstrap for already-pinned channels.
+  const channelRegistry = getActivePluginChannelRegistry();
+  const pinnedHasRequestedChannel = channelRegistry?.channels?.some(
+    (entry) => entry?.plugin?.id === params.channel,
+  );
+  if (pinnedHasRequestedChannel) {
     return;
   }
 
