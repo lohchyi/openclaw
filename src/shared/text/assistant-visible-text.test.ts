@@ -99,4 +99,86 @@ describe("stripAssistantInternalScaffolding", () => {
     }
     expectVisibleText(input, expected);
   });
+
+  describe("model special token stripping", () => {
+    it("strips Kimi/GLM special tokens in isolation", () => {
+      // Trailing space from replacement is preserved (no global trim)
+      expectVisibleText(
+        "<|assistant|>Here is the answer<|end|>",
+        "Here is the answer ",
+      );
+    });
+
+    it("strips full-width pipe DeepSeek tokens", () => {
+      expectVisibleText(
+        "<｜begin▁of▁sentence｜>Hello world",
+        "Hello world",
+      );
+    });
+
+    it("strips special tokens mixed with normal text", () => {
+      // Each token is replaced with a single space; no global space
+      // collapsing to avoid corrupting indentation in code blocks.
+      expectVisibleText(
+        "Start <|tool_call_result_begin|>middle<|tool_call_result_end|> end",
+        "Start  middle  end",
+      );
+    });
+
+    it("preserves special-token-like syntax inside code blocks", () => {
+      expectVisibleText("Use <div>hello</div> in HTML", "Use <div>hello</div> in HTML");
+    });
+
+    it("strips special tokens combined with reasoning tags", () => {
+      const input = [
+        "<thinking>",
+        "internal reasoning",
+        "</thinking>",
+        "<|assistant|>Visible response",
+      ].join("\n");
+      expectVisibleText(input, "Visible response");
+    });
+
+    it("preserves indentation in code blocks", () => {
+      const input = [
+        "<|assistant|>Here is the code:",
+        "",
+        "```python",
+        "def foo():",
+        "    if True:",
+        "        return 42",
+        "```",
+      ].join("\n");
+      const expected = [
+        "Here is the code:",
+        "",
+        "```python",
+        "def foo():",
+        "    if True:",
+        "        return 42",
+        "```",
+      ].join("\n");
+      expectVisibleText(input, expected);
+    });
+
+    it("preserves special tokens inside fenced code blocks", () => {
+      const input = [
+        "Here are the model tokens:",
+        "",
+        "```",
+        "<|assistant|>Hello<|end|>",
+        "```",
+        "",
+        "As you can see above.",
+      ].join("\n");
+      expectVisibleText(input, input);
+    });
+
+    it("preserves special tokens inside inline code spans", () => {
+      expectVisibleText(
+        "The token `<|assistant|>` marks the start.",
+        "The token `<|assistant|>` marks the start.",
+      );
+    });
+  });
 });
