@@ -6,10 +6,10 @@ export const PRUNED_HISTORY_IMAGE_MARKER = "[image data removed - already proces
 const PRESERVE_RECENT_ASSISTANT_TURNS = 3;
 
 /**
- * Legacy-session cleanup: prune persisted image blocks older than
- * {@link PRESERVE_RECENT_ASSISTANT_TURNS} assistant turns. The delay also
- * reduces prompt-cache churn, though prefix stability additionally depends
- * on the replay sanitizer being idempotent.
+ * Prune image blocks from older turns to limit persisted context growth.
+ * Skips the most recent {@link PRESERVE_RECENT_ASSISTANT_TURNS} assistant
+ * turns, which also reduces prompt-cache churn (though prefix stability
+ * additionally depends on the replay sanitizer being idempotent).
  */
 export function pruneProcessedHistoryImages(messages: AgentMessage[]): boolean {
   let assistantSeen = 0;
