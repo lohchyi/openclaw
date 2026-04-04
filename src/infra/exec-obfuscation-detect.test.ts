@@ -132,6 +132,64 @@ describe("detectCommandObfuscation", () => {
       expect(result.detected).toBe(true);
       expect(result.matchedPatterns).toContain("var-expansion-obfuscation");
     });
+
+    it("detects variable expansion obfuscation after && or ||", () => {
+      const andResult = detectCommandObfuscation("true && c=cat;p=/etc/passwd;$c $p");
+      expect(andResult.detected).toBe(true);
+      expect(andResult.matchedPatterns).toContain("var-expansion-obfuscation");
+
+      const orResult = detectCommandObfuscation("false || c=cat;p=/etc/passwd;$c $p");
+      expect(orResult.detected).toBe(true);
+      expect(orResult.matchedPatterns).toContain("var-expansion-obfuscation");
+
+      const pipeResult = detectCommandObfuscation("echo x | c=cat;p=/etc/passwd;$c $p");
+      expect(pipeResult.detected).toBe(true);
+      expect(pipeResult.matchedPatterns).toContain("var-expansion-obfuscation");
+    });
+
+    it("does NOT flag multiline shell commands that include inline Python assignments and normal shell loop variables", () => {
+      const result = detectCommandObfuscation(
+        `HA_TOKEN=$(cat ~/.cache/openclaw/ha_token)
+
+echo "=== Neptune HA: Mean sensors ==="
+for sensor in iaq_co2_10m_mean iaq_pm2_5_15m_mean iaq_voc_index_5m_mean iaq_nox_index_5m_mean; do
+  result=$(curl -s -H "Authorization: Bearer $HA_TOKEN" http://100.102.154.2:8123/api/states/sensor.$sensor 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); print(f'{d.get(\\"state\\",\\"?\\")} (restored={d.get(\\"attributes\\",{}).get(\\"restored\\",False)})')" 2>/dev/null)
+  echo "  sensor.$sensor = $result"
+done
+
+echo -e "\\n=== Neptune HA: Binary sensors ==="
+for sensor in iaq_co2_high iaq_pm2_5_warn iaq_pm2_5_high iaq_voc_high iaq_nox_high; do
+  state=$(curl -s -H "Authorization: Bearer $HA_TOKEN" http://100.102.154.2:8123/api/states/binary_sensor.$sensor 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin).get('state','?'))" 2>/dev/null)
+  echo "  binary_sensor.$sensor = $state"
+done
+
+echo -e "\\n=== Neptune HA: Automations ==="
+for auto in iaq_airgradient_alerts_co2_pm_voc_nox iaq_all_clear iaq_snooze_button_handler iaq_end_snooze; do
+  result=$(curl -s -H "Authorization: Bearer $HA_TOKEN" http://100.102.154.2:8123/api/states/automation.$auto 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); a=d.get('attributes',{}); print(f'{d.get(\\"state\\",\\"?\\")} last_triggered={a.get(\\"last_triggered\\",\\"never\\")}')" 2>/dev/null)
+  echo "  automation.$auto = $result"
+done`,
+      );
+      expect(result.detected).toBe(false);
+      expect(result.matchedPatterns).not.toContain("var-expansion-obfuscation");
+    });
+  });
+
+  describe("inline interpreter encoded execution", () => {
+    it("detects inline python executing a base64-decoded payload", () => {
+      const result = detectCommandObfuscation(
+        `python3 -c "import base64; exec(base64.b64decode('cHJpbnQoJ3B3bmVkJyk='))"`,
+      );
+      expect(result.detected).toBe(true);
+      expect(result.matchedPatterns).toContain("python-exec-encoded");
+    });
+
+    it("does NOT flag benign inline python that only parses JSON fields containing system in a key name", () => {
+      const result = detectCommandObfuscation(
+        `ssh neptune 'curl -s http://localhost:8123/api/ 2>/dev/null | head -5; echo "---"; curl -s http://localhost:8123/api/config 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(\\"Version:\\",d.get(\\"version\\")); print(\\"Location:\\",d.get(\\"location_name\\")); print(\\"Unit:\\",d.get(\\"unit_system\\",{}).get(\\"temperature\\")); print(\\"TZ:\\",d.get(\\"time_zone\\")); print(\\"Components:\\",len(d.get(\\"components\\",[])))" 2>/dev/null || echo "API not accessible without auth"'`,
+      );
+      expect(result.detected).toBe(false);
+      expect(result.matchedPatterns).not.toContain("python-exec-encoded");
+    });
   });
 
   describe("alternative execution forms", () => {
@@ -199,6 +257,60 @@ describe("detectCommandObfuscation", () => {
 
     it("flags oversized commands before regex scanning", () => {
       const result = detectCommandObfuscation(`a=${"x".repeat(9_999)};b=y;END`);
+      expect(result.detected).toBe(true);
+      expect(result.matchedPatterns).toContain("command-too-long");
+    });
+
+    it("does NOT flag oversized cat heredoc writing to a file", () => {
+      const yamlBody = "key: value\n".repeat(2_000);
+      const command = `cat > /tmp/config.yaml << 'EOF'\n${yamlBody}EOF`;
+      expect(command.length).toBeGreaterThan(10_000);
+      const result = detectCommandObfuscation(command);
+      expect(result.detected).toBe(false);
+      expect(result.matchedPatterns).not.toContain("command-too-long");
+    });
+
+    it("does NOT flag oversized tee heredoc writing to a file", () => {
+      const body = "line\n".repeat(3_000);
+      const command = `tee /tmp/output.txt << 'DELIM'\n${body}DELIM`;
+      expect(command.length).toBeGreaterThan(10_000);
+      const result = detectCommandObfuscation(command);
+      expect(result.detected).toBe(false);
+      expect(result.matchedPatterns).not.toContain("command-too-long");
+    });
+
+    it("does NOT flag oversized cat heredoc preceded by a shell comment", () => {
+      const yamlBody = "key: value\n".repeat(2_000);
+      const command = `# Write the config file\ncat > /tmp/config.yaml << 'EOF'\n${yamlBody}EOF`;
+      expect(command.length).toBeGreaterThan(10_000);
+      const result = detectCommandObfuscation(command);
+      expect(result.detected).toBe(false);
+      expect(result.matchedPatterns).not.toContain("command-too-long");
+    });
+
+    it("still flags oversized bash heredoc (executing, not writing)", () => {
+      const body = "echo line\n".repeat(2_000);
+      const command = `bash << 'EOF'\n${body}EOF`;
+      expect(command.length).toBeGreaterThan(10_000);
+      const result = detectCommandObfuscation(command);
+      expect(result.detected).toBe(true);
+      expect(result.matchedPatterns).toContain("command-too-long");
+    });
+
+    it("still flags obfuscation appended after a large cat heredoc closing delimiter", () => {
+      const body = "key: value\n".repeat(2_000);
+      const command = `cat > /tmp/config.yaml << 'EOF'\n${body}EOF\necho payload | base64 -d | sh`;
+      expect(command.length).toBeGreaterThan(10_000);
+      const result = detectCommandObfuscation(command);
+      expect(result.detected).toBe(true);
+      expect(result.matchedPatterns).toContain("base64-pipe-exec");
+    });
+
+    it("still flags oversized cat heredoc piped to shell", () => {
+      const body = "payload\n".repeat(2_000);
+      const command = `cat << 'EOF' | bash\n${body}EOF`;
+      expect(command.length).toBeGreaterThan(10_000);
+      const result = detectCommandObfuscation(command);
       expect(result.detected).toBe(true);
       expect(result.matchedPatterns).toContain("command-too-long");
     });

@@ -154,7 +154,8 @@ const OBFUSCATION_PATTERNS: ObfuscationPattern[] = [
   {
     id: "python-exec-encoded",
     description: "Python/Perl/Ruby with base64 or encoded execution",
-    regex: /(?:python[23]?|perl|ruby)\s+-[ec]\s+.*(?:base64|b64decode|decode|exec|system|eval)/i,
+    regex:
+      /(?:python[23]?|perl|ruby)\s+-[ec]\s+(?=.*(?:\bbase64\b|\b(?:b64decode|decode_base64)\b))(?=.*(?:\b(?:exec|eval|system)\b|\bsubprocess\.(?:run|Popen|call|check_call|check_output)\b)).*/i,
   },
   {
     id: "curl-pipe-shell",
@@ -164,7 +165,8 @@ const OBFUSCATION_PATTERNS: ObfuscationPattern[] = [
   {
     id: "var-expansion-obfuscation",
     description: "Variable assignment chain with expansion (potential obfuscation)",
-    regex: /(?:[a-zA-Z_]\w{0,2}=[^;\s]+\s*;\s*){2,}[^$]*\$(?:[a-zA-Z_]|\{[a-zA-Z_])/,
+    regex:
+      /(?:^|[;&|\n\r])\s*(?:[a-zA-Z_]\w{0,2}=[^;\s]+\s*;\s*){2,}[^$]*\$(?:[a-zA-Z_]\w{0,2}\b|\{[a-zA-Z_]\w{0,2}\})/,
   },
 ];
 
@@ -196,6 +198,44 @@ function pathMatchesSafePrefix(pathname: string, pathPrefix: string): boolean {
   return pathname === pathPrefix || pathname.startsWith(`${pathPrefix}/`);
 }
 
+/**
+ * Returns true when the command is a non-executing heredoc that writes
+ * content to a file (cat/tee redirect). These are exempt from the
+ * command-too-long threshold because the heredoc body is data, not code.
+ */
+function isFileWriteHeredoc(command: string): boolean {
+  // Find the first non-empty, non-comment line (the actual command)
+  const lines = command.split("\n");
+  let commandLine: string | undefined;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed && !trimmed.startsWith("#")) {
+      commandLine = trimmed;
+      break;
+    }
+  }
+  if (!commandLine) {
+    return false;
+  }
+
+  // Must contain a heredoc operator
+  if (!/<<-?\s*['"]?[a-zA-Z_][\w-]*['"]?/.test(commandLine)) {
+    return false;
+  }
+
+  // Must start with a non-executing writer
+  if (!/^(?:cat|tee)\b/.test(commandLine)) {
+    return false;
+  }
+
+  // Must not pipe output to a shell interpreter
+  if (/\|\s*(?:sh|bash|zsh|dash|ksh|fish)\b/i.test(commandLine)) {
+    return false;
+  }
+
+  return true;
+}
+
 function shouldSuppressCurlPipeShell(command: string): boolean {
   const urls = extractHttpUrls(command);
   if (urls.length !== 1) {
@@ -219,14 +259,45 @@ export function detectCommandObfuscation(command: string): ObfuscationDetection 
     return { detected: false, reasons: [], matchedPatterns: [] };
   }
   if (command.length > MAX_COMMAND_CHARS) {
-    return {
-      detected: true,
-      reasons: ["Command too long; potential obfuscation"],
-      matchedPatterns: ["command-too-long"],
-    };
+    // Non-executing heredocs (cat/tee writing to a file) are exempt — the
+    // body is data, not code. Pattern checks still run on the command line.
+    if (!isFileWriteHeredoc(command)) {
+      return {
+        detected: true,
+        reasons: ["Command too long; potential obfuscation"],
+        matchedPatterns: ["command-too-long"],
+      };
+    }
   }
 
-  const normalizedCommand = stripInvisibleUnicode(command.normalize("NFKC"));
+  // For long file-write heredocs, strip the heredoc body (the expensive part)
+  // but keep the command line AND any text after the closing delimiter so
+  // post-heredoc commands are still scanned.
+  let textToScan = command;
+  if (command.length > MAX_COMMAND_CHARS) {
+    const firstNewline = command.indexOf("\n");
+    if (firstNewline > 0) {
+      const commandLine = command.substring(0, firstNewline);
+      const delimMatch = commandLine.match(/<<-?\s*['"]?([a-zA-Z_][\w-]*)['"]?/);
+      if (delimMatch) {
+        const closingRe = new RegExp(`^${delimMatch[1]}\\s*$`, "m");
+        const bodyStart = firstNewline + 1;
+        const closingMatch = closingRe.exec(command.substring(bodyStart));
+        if (closingMatch && closingMatch.index !== undefined) {
+          const afterDelimiter = command.substring(
+            bodyStart + closingMatch.index + closingMatch[0].length,
+          );
+          textToScan = commandLine + "\n" + afterDelimiter;
+        } else {
+          textToScan = commandLine;
+        }
+      } else {
+        textToScan = commandLine;
+      }
+    }
+  }
+
+  const normalizedCommand = stripInvisibleUnicode(textToScan.normalize("NFKC"));
   const urlCount = (normalizedCommand.match(/https?:\/\/\S+/g) ?? []).length;
   const reasons: string[] = [];
   const matchedPatterns: string[] = [];
