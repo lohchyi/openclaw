@@ -5,6 +5,7 @@ import { resolveOutboundAttachmentFromUrl } from "openclaw/plugin-sdk/media-runt
 import { resolveSignalAccount } from "./accounts.js";
 import { signalRpcRequest } from "./client.js";
 import { markdownToSignalText, type SignalTextStyleRange } from "./format.js";
+import { isSignalGroupTarget, resolveSignalQuoteMetadata } from "./reply-quote.js";
 import { resolveSignalRpcContext } from "./rpc-context.js";
 
 export type SignalSendOpts = {
@@ -23,6 +24,8 @@ export type SignalSendOpts = {
   timeoutMs?: number;
   textMode?: "markdown" | "plain";
   textStyles?: SignalTextStyleRange[];
+  replyTo?: string;
+  quoteAuthor?: string;
 };
 
 export type SignalSendResult = {
@@ -209,6 +212,20 @@ export async function sendMessageSignal(
     throw new Error("Signal recipient is required");
   }
   Object.assign(params, targetParams);
+
+  // Attach quote metadata for Signal reply-quoting.
+  const isGroup = target.type === "group" || isSignalGroupTarget(to);
+  const { quoteTimestamp, quoteAuthor } = resolveSignalQuoteMetadata({
+    replyToId: opts.replyTo,
+    quoteAuthor: opts.quoteAuthor,
+    isGroup,
+  });
+  if (quoteTimestamp !== undefined) {
+    params["quote-timestamp"] = quoteTimestamp;
+    if (quoteAuthor) {
+      params["quote-author"] = quoteAuthor;
+    }
+  }
 
   const result = await signalRpcRequest<{ timestamp?: number }>("send", params, {
     baseUrl,

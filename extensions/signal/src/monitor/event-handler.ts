@@ -67,6 +67,8 @@ import type {
 } from "./event-handler.types.js";
 import { resolveSignalQuoteContext } from "./inbound-context.js";
 import { renderSignalMentions } from "./mentions.js";
+import { describeSignalReplyTarget } from "./quote-context.js";
+import type { SignalReplyDeliveryState } from "./reply-delivery.js";
 
 function formatAttachmentKindCount(kind: string, count: number): string {
   if (kind === "attachment") {
@@ -106,6 +108,33 @@ function resolveSignalInboundRoute(params: {
 }
 
 export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
+  // Cache mapping conversationKey → (messageId → senderDisplay) for resolving
+  // quote authors when signal-cli omits them (group context).
+  const quoteAuthorCache = new Map<string, Map<string, string>>();
+
+  function cacheMessageAuthor(conversationKey: string, messageId: string, sender: string) {
+    let map = quoteAuthorCache.get(conversationKey);
+    if (!map) {
+      map = new Map();
+      quoteAuthorCache.set(conversationKey, map);
+    }
+    // Cap size to avoid unbounded growth
+    if (map.size > 500) {
+      const firstKey = map.keys().next().value;
+      if (firstKey) {
+        map.delete(firstKey);
+      }
+    }
+    map.set(messageId, sender);
+  }
+
+  function resolveQuoteAuthorFromCache(params: {
+    conversationKey: string;
+    replyToId: string;
+  }): string | undefined {
+    return quoteAuthorCache.get(params.conversationKey)?.get(params.replyToId);
+  }
+
   type SignalInboundEntry = {
     senderName: string;
     senderDisplay: string;
@@ -115,6 +144,7 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
     groupName?: string;
     isGroup: boolean;
     bodyText: string;
+    bodyForAgent?: string;
     commandBody: string;
     timestamp?: number;
     messageId?: string;
@@ -127,6 +157,7 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
     replyToBody?: string;
     replyToSender?: string;
     replyToIsQuote?: boolean;
+    replyToId?: string;
   };
 
   async function handleSignalInboundMessage(entry: SignalInboundEntry) {
@@ -163,7 +194,13 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
       previousTimestamp,
       envelope: envelopeOptions,
     });
-    let combinedBody = body;
+    // Append [Quoting ...] block when this message quotes another.
+    const quoteSuffix = entry.replyToBody
+      ? `\n\n[Quoting ${entry.replyToSender ?? "unknown sender"}${
+          entry.replyToId ? ` id:${entry.replyToId}` : ""
+        }]\n"${entry.replyToBody}"\n[/Quoting]`
+      : "";
+    let combinedBody = body + quoteSuffix;
     const historyKey = entry.isGroup ? String(entry.groupId ?? "unknown") : undefined;
     if (entry.isGroup && historyKey) {
       combinedBody = buildPendingHistoryContextFromMap({
@@ -199,7 +236,7 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
         : undefined;
     const ctxPayload = finalizeInboundContext({
       Body: combinedBody,
-      BodyForAgent: entry.bodyText,
+      BodyForAgent: entry.bodyForAgent ?? entry.bodyText,
       InboundHistory: inboundHistory,
       RawBody: entry.bodyText,
       CommandBody: entry.commandBody,
@@ -221,6 +258,7 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
       ReplyToBody: entry.replyToBody,
       ReplyToSender: entry.replyToSender,
       ReplyToIsQuote: entry.replyToIsQuote,
+      ReplyToId: entry.replyToId,
       Timestamp: entry.timestamp ?? undefined,
       MediaPath: entry.mediaPath,
       MediaType: entry.mediaType,
@@ -302,6 +340,12 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
       },
     });
 
+    const replyDeliveryState: SignalReplyDeliveryState = { consumed: false };
+    const conversationKey = entry.isGroup
+      ? `group:${entry.groupId ?? "unknown"}`
+      : `dm:${entry.senderRecipient}`;
+    const inheritedReplyToId =
+      typeof entry.timestamp === "number" ? String(entry.timestamp) : undefined;
     const { dispatcher, replyOptions, markDispatchIdle } = createReplyDispatcherWithTyping({
       ...replyPipeline,
       humanDelay: resolveHumanDelayConfig(deps.cfg, route.agentId),
@@ -316,6 +360,10 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
           runtime: deps.runtime,
           maxBytes: deps.mediaMaxBytes,
           textLimit: deps.textLimit,
+          inheritedReplyToId,
+          replyDeliveryState,
+          resolveQuoteAuthor: (replyToId) =>
+            resolveQuoteAuthorFromCache({ conversationKey, replyToId }),
         });
       },
       onError: (err, info) => {
@@ -387,9 +435,14 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
       if (!combinedText.trim()) {
         return;
       }
+      const combinedBodyForAgent = entries
+        .map((entry) => entry.bodyForAgent ?? entry.bodyText)
+        .filter(Boolean)
+        .join("\\n");
       await handleSignalInboundMessage({
         ...last,
         bodyText: combinedText,
+        bodyForAgent: combinedBodyForAgent || undefined,
         mediaPath: undefined,
         mediaType: undefined,
         mediaPaths: undefined,
@@ -549,6 +602,15 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
         sender,
       });
     const quoteText = dataMessage?.quote?.text?.trim() ?? "";
+    const conversationKey = isGroup
+      ? `group:${groupId ?? "unknown"}`
+      : `dm:${resolveSignalRecipient(sender) ?? "unknown"}`;
+    const quoteTarget = dataMessage
+      ? describeSignalReplyTarget(dataMessage, {
+          resolveAuthor: resolveQuoteAuthorFromCache,
+          conversationKey,
+        })
+      : null;
     const { contextVisibilityMode, quoteSenderAllowed, visibleQuoteText, visibleQuoteSender } =
       resolveSignalQuoteContext({
         cfg: deps.cfg,
@@ -557,13 +619,17 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
         dataMessage,
         effectiveGroupAllow,
       });
-    if (quoteText && !visibleQuoteText && isGroup) {
+    // Override with richer quote-context data when available
+    const effectiveQuoteBody = quoteTarget?.body || visibleQuoteText;
+    const effectiveQuoteSender = quoteTarget?.author || visibleQuoteSender;
+    const effectiveQuoteId = quoteTarget?.id;
+    if (quoteText && !visibleQuoteText && !quoteTarget && isGroup) {
       logVerbose(
         `signal: drop quote context (mode=${contextVisibilityMode}, sender_allowed=${quoteSenderAllowed ? "yes" : "no"})`,
       );
     }
     const hasBodyContent =
-      Boolean(messageText || visibleQuoteText) ||
+      Boolean(messageText || effectiveQuoteBody) ||
       Boolean(!reaction && dataMessage?.attachments?.length);
 
     if (
@@ -815,9 +881,20 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
       }
     }
 
-    const bodyText = messageText || placeholder || visibleQuoteText || "";
+    // bodyText is the text for processing (includes quote fallback for quote-only messages).
+    // bodyForAgent is the user's own new text (excludes quoted content).
+    const bodyText = messageText || placeholder || effectiveQuoteBody || "";
+    const bodyForAgent = messageText || placeholder || "";
     if (!bodyText) {
       return;
+    }
+
+    // Cache sender → messageId for future quote-author resolution
+    const senderRecipientForCache = resolveSignalRecipient(sender);
+    const messageIdForCache =
+      typeof envelope.timestamp === "number" ? String(envelope.timestamp) : undefined;
+    if (senderRecipientForCache && messageIdForCache) {
+      cacheMessageAuthor(conversationKey, messageIdForCache, formatSignalSenderId(sender));
     }
 
     const receiptTimestamp =
@@ -857,6 +934,7 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
       groupName,
       isGroup,
       bodyText,
+      bodyForAgent,
       commandBody: messageText,
       timestamp: envelope.timestamp ?? undefined,
       messageId,
@@ -866,9 +944,10 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
       mediaTypes: mediaTypes.length > 0 ? mediaTypes : undefined,
       commandAuthorized,
       wasMentioned: effectiveWasMentioned,
-      replyToBody: visibleQuoteText || undefined,
-      replyToSender: visibleQuoteSender,
-      replyToIsQuote: visibleQuoteText ? true : undefined,
+      replyToBody: effectiveQuoteBody || undefined,
+      replyToSender: effectiveQuoteSender,
+      replyToIsQuote: effectiveQuoteBody ? true : undefined,
+      replyToId: effectiveQuoteId,
     });
   };
 }

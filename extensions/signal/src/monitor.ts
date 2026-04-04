@@ -9,10 +9,7 @@ import {
 import { waitForTransportReady } from "openclaw/plugin-sdk/infra-runtime";
 import { saveMediaBuffer } from "openclaw/plugin-sdk/media-runtime";
 import { DEFAULT_GROUP_HISTORY_LIMIT, type HistoryEntry } from "openclaw/plugin-sdk/reply-history";
-import {
-  deliverTextOrMediaReply,
-  resolveSendableOutboundReplyParts,
-} from "openclaw/plugin-sdk/reply-payload";
+import { resolveSendableOutboundReplyParts } from "openclaw/plugin-sdk/reply-payload";
 import type { ReplyPayload } from "openclaw/plugin-sdk/reply-runtime";
 import {
   chunkTextWithMode,
@@ -36,6 +33,9 @@ import type {
   SignalReactionMessage,
   SignalReactionTarget,
 } from "./monitor/event-handler.types.js";
+import type { SignalReplyDeliveryState } from "./monitor/reply-delivery.js";
+import { markSignalReplyConsumed, resolveSignalReplyDelivery } from "./monitor/reply-delivery.js";
+import { isSignalGroupTarget } from "./reply-quote.js";
 import { sendMessageSignal } from "./send.js";
 import { runSignalSseLoop } from "./sse-reconnect.js";
 
@@ -302,34 +302,61 @@ async function deliverReplies(params: {
   maxBytes: number;
   textLimit: number;
   chunkMode: "length" | "newline";
+  inheritedReplyToId?: string;
+  replyDeliveryState?: SignalReplyDeliveryState;
+  resolveQuoteAuthor?: (replyToId: string) => string | undefined;
 }) {
-  const { replies, target, baseUrl, account, accountId, runtime, maxBytes, textLimit, chunkMode } =
-    params;
-  for (const payload of replies) {
-    const reply = resolveSendableOutboundReplyParts(payload);
-    const delivered = await deliverTextOrMediaReply({
-      payload,
-      text: reply.text,
-      chunkText: (value) => chunkTextWithMode(value, textLimit, chunkMode),
-      sendText: async (chunk) => {
-        await sendMessageSignal(target, chunk, {
-          baseUrl,
-          account,
-          maxBytes,
-          accountId,
-        });
-      },
-      sendMedia: async ({ mediaUrl, caption }) => {
-        await sendMessageSignal(target, caption ?? "", {
-          baseUrl,
-          account,
-          mediaUrl,
-          maxBytes,
-          accountId,
-        });
-      },
+  const {
+    replies,
+    target,
+    baseUrl,
+    account,
+    accountId,
+    runtime,
+    maxBytes,
+    textLimit,
+    chunkMode,
+    inheritedReplyToId,
+    replyDeliveryState,
+    resolveQuoteAuthor,
+  } = params;
+  const isGroup = isSignalGroupTarget(target);
+  for (const rawPayload of replies) {
+    const { payload, effectiveReplyTo } = resolveSignalReplyDelivery({
+      payload: rawPayload,
+      inheritedReplyToId,
+      state: replyDeliveryState,
     });
-    if (delivered !== "empty") {
+    const quoteAuthor =
+      effectiveReplyTo && resolveQuoteAuthor ? resolveQuoteAuthor(effectiveReplyTo) : undefined;
+    const reply = resolveSendableOutboundReplyParts(payload);
+    const chunks = chunkTextWithMode(reply.text, textLimit, chunkMode);
+    const textChunks = chunks.length > 0 ? chunks : reply.text ? [reply.text] : [];
+
+    for (const chunk of textChunks) {
+      await sendMessageSignal(target, chunk, {
+        baseUrl,
+        account,
+        maxBytes,
+        accountId,
+        replyTo: effectiveReplyTo,
+        quoteAuthor,
+      });
+      markSignalReplyConsumed(replyDeliveryState, effectiveReplyTo, {
+        isGroup,
+        quoteAuthor,
+      });
+      runtime.log?.(`delivered reply to ${target}`);
+    }
+
+    for (const mediaUrl of reply.mediaUrls) {
+      await sendMessageSignal(target, "", {
+        baseUrl,
+        account,
+        mediaUrl,
+        maxBytes,
+        accountId,
+      });
       runtime.log?.(`delivered reply to ${target}`);
     }
   }
