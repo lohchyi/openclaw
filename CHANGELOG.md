@@ -4,6 +4,10 @@ Docs: https://docs.openclaw.ai
 
 ## Unreleased
 
+### Breaking
+
+- Daemon: increase launchd `ThrottleInterval` from 1s to 10s to prevent gateway process storms when the port isn't released before restart. This prevents 30+ zombie processes from accumulating during rapid restart cycles on macOS. (#58306)
+
 ### Changes
 
 - Channels/context visibility: add configurable `contextVisibility` per channel (`all`, `allowlist`, `allowlist_quote`) so supplemental quote, thread, and fetched history context can be filtered by sender allowlists instead of always passing through as received.
