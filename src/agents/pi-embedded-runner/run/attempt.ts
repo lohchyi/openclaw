@@ -361,6 +361,11 @@ export async function runEmbeddedAttempt(
     const sessionLabel = params.sessionKey ?? params.sessionId;
     // Check if session file exists before lock — on continuation turns, use
     // reduced bootstrap budgets to save context window space (~75% reduction).
+    // NOTE: This pre-lock check is intentionally loose. It may disagree with
+    // the post-lock `hadSessionFile` if `repairSessionFileIfNeeded` ever
+    // deletes a corrupt session file. In that edge case, the worst outcome is
+    // using a smaller bootstrap budget on what turns out to be a fresh session
+    // — acceptable because the agent can still read full files via tool calls.
     const isContinuation = await fs
       .stat(params.sessionFile)
       .then(() => true)
