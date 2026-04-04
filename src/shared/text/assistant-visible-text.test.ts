@@ -99,4 +99,115 @@ describe("stripAssistantInternalScaffolding", () => {
     }
     expectVisibleText(input, expected);
   });
+
+  describe("tool-call XML stripping", () => {
+    it("strips closed <tool_call> blocks", () => {
+      expectVisibleText(
+        'Let me check.\n\n<tool_call> {"name": "read", "arguments": {"file_path": "test.md"}} </tool_call> after',
+        "Let me check.\n\n after",
+      );
+    });
+
+    it("strips closed <function_calls> blocks", () => {
+      expectVisibleText(
+        'Checking now. <function_calls>{"name": "exec", "args": {"cmd": "ls"}}</function_calls> Done.',
+        "Checking now.  Done.",
+      );
+    });
+
+    it("hides dangling <tool_call> content to end-of-string", () => {
+      expectVisibleText(
+        'Let me run.\n<tool_call>\n{"name": "find", "arguments": {}}\n',
+        "Let me run.\n",
+      );
+    });
+
+    it("preserves tool-call tags inside fenced code blocks", () => {
+      const input = [
+        "```xml",
+        '<tool_call> {"name": "find"} </tool_call>',
+        "```",
+        "",
+        "Visible text",
+      ].join("\n");
+      expectVisibleText(input, input);
+    });
+
+    it("preserves inline code references to tool_call tags", () => {
+      expectVisibleText("Use `<tool_call>` to invoke tools.", "Use `<tool_call>` to invoke tools.");
+    });
+  });
+
+  describe("model special token stripping", () => {
+    it("strips Kimi/GLM special tokens in isolation", () => {
+      expectVisibleText("<|assistant|>Here is the answer<|end|>", "Here is the answer ");
+    });
+
+    it("strips full-width pipe DeepSeek tokens", () => {
+      expectVisibleText("<｜begin▁of▁sentence｜>Hello world", "Hello world");
+    });
+
+    it("strips special tokens mixed with normal text", () => {
+      expectVisibleText(
+        "Start <|tool_call_result_begin|>middle<|tool_call_result_end|> end",
+        "Start  middle  end",
+      );
+    });
+
+    it("preserves special-token-like syntax inside code blocks", () => {
+      expectVisibleText("Use <div>hello</div> in HTML", "Use <div>hello</div> in HTML");
+    });
+
+    it("strips special tokens combined with reasoning tags", () => {
+      const input = [
+        "<thinking>",
+        "internal reasoning",
+        "</thinking>",
+        "<|assistant|>Visible response",
+      ].join("\n");
+      expectVisibleText(input, "Visible response");
+    });
+
+    it("preserves indentation in code blocks", () => {
+      const input = [
+        "<|assistant|>Here is the code:",
+        "",
+        "```python",
+        "def foo():",
+        "    if True:",
+        "        return 42",
+        "```",
+      ].join("\n");
+      const expected = [
+        "Here is the code:",
+        "",
+        "```python",
+        "def foo():",
+        "    if True:",
+        "        return 42",
+        "```",
+      ].join("\n");
+      expectVisibleText(input, expected);
+    });
+
+    it("preserves special tokens inside fenced code blocks", () => {
+      const input = [
+        "Here are the model tokens:",
+        "",
+        "```",
+        "<|assistant|>Hello<|end|>",
+        "```",
+        "",
+        "As you can see above.",
+      ].join("\n");
+      expectVisibleText(input, input);
+    });
+
+    it("preserves special tokens inside inline code spans", () => {
+      expectVisibleText(
+        "The token `<|assistant|>` marks the start.",
+        "The token `<|assistant|>` marks the start.",
+      );
+    });
+  });
 });
