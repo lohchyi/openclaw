@@ -1,5 +1,5 @@
-import { stripModelSpecialTokens } from "../../agents/pi-embedded-utils.js";
 import { findCodeRegions, isInsideCode } from "./code-regions.js";
+import { stripModelSpecialTokens } from "./model-special-tokens.js";
 import { stripReasoningTagsFromText } from "./reasoning-tags.js";
 
 const MEMORY_TAG_RE = /<\s*(\/?)\s*relevant[-_]memories\b[^<>]*>/gi;
@@ -19,10 +19,13 @@ function stripToolCallXmlTags(text: string): string {
   if (!text || !TOOL_CALL_QUICK_RE.test(text)) {
     return text;
   }
-  // First strip full blocks (opening + content + closing)
-  let cleaned = text.replace(TOOL_CALL_BLOCK_RE, " ");
-  // Then strip any remaining lone tags
-  cleaned = cleaned.replace(TOOL_CALL_LONE_TAG_RE, " ");
+  const codeRegions = findCodeRegions(text);
+  let cleaned = text.replace(TOOL_CALL_BLOCK_RE, (match, _tag, offset) =>
+    isInsideCode(offset, codeRegions) ? match : " ",
+  );
+  cleaned = cleaned.replace(TOOL_CALL_LONE_TAG_RE, (match, _tag, offset) =>
+    isInsideCode(offset, codeRegions) ? match : " ",
+  );
   return cleaned.replace(/  +/g, " ");
 }
 
@@ -67,5 +70,6 @@ export function stripAssistantInternalScaffolding(text: string): string {
   const withoutReasoning = stripReasoningTagsFromText(text, { mode: "preserve", trim: "start" });
   const withoutMemories = stripRelevantMemoriesTags(withoutReasoning);
   const withoutToolCalls = stripToolCallXmlTags(withoutMemories);
-  return stripModelSpecialTokens(withoutToolCalls).trimStart();
+  const withoutSpecialTokens = stripModelSpecialTokens(withoutToolCalls);
+  return withoutSpecialTokens.trimStart();
 }
