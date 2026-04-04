@@ -9,6 +9,7 @@ const MEMORY_TAG_QUICK_RE = /<\s*\/?\s*relevant[-_]memories\b/i;
  * Strip XML-style tool call tags that models sometimes emit as plain text.
  * Matches `<tool_call>...</tool_call>` and `<function_calls>...</function_calls>`
  * blocks including their content, and also lone opening/closing tags.
+ * Skips matches inside fenced code blocks.
  */
 const TOOL_CALL_BLOCK_RE =
   /<\s*(tool_call|function_calls?|tool_calls)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi;
@@ -19,10 +20,14 @@ function stripToolCallXmlTags(text: string): string {
   if (!text || !TOOL_CALL_QUICK_RE.test(text)) {
     return text;
   }
-  const codeRegions = findCodeRegions(text);
+  // First pass: strip full blocks (opening + content + closing)
+  let codeRegions = findCodeRegions(text);
   let cleaned = text.replace(TOOL_CALL_BLOCK_RE, (match, _tag, offset) =>
     isInsideCode(offset, codeRegions) ? match : " ",
   );
+  // Recompute code regions after block removal — offsets have shifted.
+  codeRegions = findCodeRegions(cleaned);
+  // Second pass: strip any remaining lone tags
   cleaned = cleaned.replace(TOOL_CALL_LONE_TAG_RE, (match, _tag, offset) =>
     isInsideCode(offset, codeRegions) ? match : " ",
   );
