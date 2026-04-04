@@ -125,6 +125,23 @@ describe("stripAssistantInternalScaffolding", () => {
       ].join("\n"),
       expected: undefined,
     },
+    {
+      name: "keeps ordinary cjk multi-paragraph replies",
+      input: ["这是正常的第一段回复。", "", "这是正常的第二段回复。"].join("\n"),
+      expected: undefined,
+    },
+    {
+      name: "ignores suspicious-looking text inside fenced code blocks",
+      input: [
+        "```txt",
+        "Let me keep this short.",
+        "I need to answer directly.",
+        "```",
+        "",
+        "Visible user-facing reply.",
+      ].join("\n"),
+      expected: undefined,
+    },
   ] as const)("$name", ({ input, expected }) => {
     if (expected === undefined) {
       expectLiteralVisibleText(input);

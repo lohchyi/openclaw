@@ -46,18 +46,32 @@ function stripRelevantMemoriesTags(text: string): string {
   return result;
 }
 
+function stripCodeForScoring(text: string): string {
+  const codeRegions = findCodeRegions(text);
+  if (codeRegions.length === 0) {
+    return text;
+  }
+
+  let result = "";
+  let lastIndex = 0;
+  for (const region of codeRegions) {
+    result += text.slice(lastIndex, region.start);
+    lastIndex = region.end;
+  }
+  result += text.slice(lastIndex);
+  return result;
+}
+
 function scoreSuspiciousPreamble(text: string): number {
-  if (!text.trim()) {
+  const scorableText = stripCodeForScoring(text);
+  if (!scorableText.trim()) {
     return 0;
   }
   let score = 0;
-  if (CJK_RE.test(text)) {
+  if (/<\s*think\b|<\s*final\b|chain[- ]of[- ]thought|internal reasoning/iu.test(scorableText)) {
     score += 3;
   }
-  if (/<\s*think\b|<\s*final\b|chain[- ]of[- ]thought|internal reasoning/iu.test(text)) {
-    score += 3;
-  }
-  const lines = text
+  const lines = scorableText
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)
@@ -68,6 +82,9 @@ function scoreSuspiciousPreamble(text: string): number {
       suspiciousLineCount += 1;
       score += 1;
     }
+  }
+  if (CJK_RE.test(scorableText)) {
+    score += suspiciousLineCount > 0 ? 2 : 1;
   }
   if (suspiciousLineCount >= 2) {
     score += 1;
