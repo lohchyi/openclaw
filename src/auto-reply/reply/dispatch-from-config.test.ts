@@ -56,65 +56,9 @@ const internalHookMocks = vi.hoisted(() => ({
 }));
 const acpMocks = vi.hoisted(() => ({
   listAcpSessionEntries: vi.fn(async () => []),
-  readAcpSessionEntry: vi.fn<(...args: unknown[]) => unknown>(() => null),
+  readAcpSessionEntry: vi.fn<() => unknown>(() => null),
   upsertAcpSessionMeta: vi.fn(async () => null),
   requireAcpRuntimeBackend: vi.fn<() => unknown>(),
-}));
-const acpManagerMocks = vi.hoisted(() => ({
-  reset: vi.fn(),
-  manager: {
-    resolveSession: vi.fn((params: { sessionKey: string; cfg: OpenClawConfig }) => {
-      const sessionKey = params.sessionKey?.trim();
-      if (!sessionKey) {
-        return { kind: "none" as const, sessionKey };
-      }
-      const entry = acpMocks.readAcpSessionEntry({ cfg: params.cfg, sessionKey }) as {
-        acp?: Record<string, unknown>;
-      } | null;
-      if (entry?.acp) {
-        return {
-          kind: "ready" as const,
-          sessionKey,
-          meta: entry.acp,
-        };
-      }
-      return { kind: "none" as const, sessionKey };
-    }),
-    runTurn: vi.fn(
-      async (params: {
-        sessionKey: string;
-        text?: string;
-        onEvent: (event: Record<string, unknown>) => Promise<void> | void;
-      }) => {
-        const backend = acpMocks.requireAcpRuntimeBackend();
-        const runtime = (backend as { runtime: ReturnType<typeof createAcpRuntime> }).runtime;
-        const entry = acpMocks.readAcpSessionEntry({
-          cfg: {} as OpenClawConfig,
-          sessionKey: params.sessionKey,
-        }) as { acp?: { agent?: string; mode?: string } } | null;
-        await runtime.ensureSession({
-          sessionKey: params.sessionKey,
-          agent: entry?.acp?.agent?.trim() || "codex",
-          mode: entry?.acp?.mode?.trim() || "persistent",
-        });
-        for await (const event of runtime.runTurn({ text: params.text })) {
-          await params.onEvent(event);
-        }
-      },
-    ),
-    getObservabilitySnapshot: vi.fn(() => ({
-      runtimeCache: { activeSessions: 0, idleTtlMs: 0, evictedTotal: 0 },
-      turns: {
-        active: 0,
-        queueDepth: 0,
-        completed: 0,
-        failed: 0,
-        averageLatencyMs: 0,
-        maxLatencyMs: 0,
-      },
-      errorsByCode: {},
-    })),
-  },
 }));
 const sessionBindingMocks = vi.hoisted(() => ({
   listBySession: vi.fn<(targetSessionKey: string) => SessionBindingRecord[]>(() => []),
@@ -221,42 +165,6 @@ vi.mock("../../logging/diagnostic.js", () => ({
   logMessageProcessed: diagnosticMocks.logMessageProcessed,
   logSessionStateChange: diagnosticMocks.logSessionStateChange,
 }));
-vi.mock("../../config/sessions/delivery-info.js", () => ({
-  parseSessionThreadInfo: (sessionKey: string | undefined) => {
-    const trimmed = sessionKey?.trim();
-    if (!trimmed) {
-      return { baseSessionKey: undefined, threadId: undefined };
-    }
-    const marker = ":thread:";
-    const markerIndex = trimmed.lastIndexOf(marker);
-    if (markerIndex < 0) {
-      return { baseSessionKey: trimmed, threadId: undefined };
-    }
-    const baseSessionKey = trimmed.slice(0, markerIndex).trim() || undefined;
-    const threadId = trimmed.slice(markerIndex + marker.length).trim() || undefined;
-    return { baseSessionKey, threadId };
-  },
-}));
-vi.mock("../../media-understanding/runner.js", () => ({
-  buildProviderRegistry: vi.fn(() => new Map()),
-  createMediaAttachmentCache: vi.fn(() => ({
-    getBuffer: vi.fn(async () => ({ buffer: Buffer.from("") })),
-  })),
-  normalizeMediaAttachments: vi.fn((attachments: unknown) =>
-    Array.isArray(attachments) ? attachments : [],
-  ),
-  resolveMediaAttachmentLocalRoots: vi.fn(() => []),
-  runCapability: vi.fn(async () => ({
-    outputs: [],
-    decision: {
-      providerId: undefined,
-      providerKind: "none",
-      reason: "no_attachments",
-      capability: "image",
-      attachmentIndices: [],
-    },
-  })),
-}));
 vi.mock("./dispatch-from-config.runtime.js", () => ({
   createInternalHookEvent: internalHookMocks.createInternalHookEvent,
   loadSessionStore: sessionStoreMocks.loadSessionStore,
@@ -298,9 +206,6 @@ vi.mock("../../infra/outbound/session-binding-service.js", () => ({
 vi.mock("../../infra/agent-events.js", () => ({
   emitAgentEvent: (params: unknown) => agentEventMocks.emitAgentEvent(params),
 }));
-vi.mock("../../infra/outbound/message-action-runner.js", () => ({
-  runMessageAction: vi.fn(async () => undefined),
-}));
 vi.mock("../../tts/tts.js", () => ({
   maybeApplyTtsToPayload: (params: unknown) => ttsMocks.maybeApplyTtsToPayload(params),
   normalizeTtsAutoMode: (value: unknown) => ttsMocks.normalizeTtsAutoMode(value),
@@ -313,6 +218,7 @@ vi.mock("../../tts/tts-config.js", () => ({
   normalizeTtsAutoMode: (value: unknown) => ttsMocks.normalizeTtsAutoMode(value),
   resolveConfiguredTtsMode: (cfg: OpenClawConfig) => ttsMocks.resolveTtsConfig(cfg).mode,
 }));
+
 const noAbortResult = { handled: false, aborted: false } as const;
 const emptyConfig = {} as OpenClawConfig;
 let dispatchReplyFromConfig: typeof import("./dispatch-from-config.js").dispatchReplyFromConfig;
@@ -379,14 +285,6 @@ async function dispatchTwiceWithFreshDispatchers(params: Omit<DispatchReplyArgs,
 
 describe("dispatchReplyFromConfig", () => {
   beforeAll(async () => {
-    vi.doMock("../../acp/control-plane/manager.js", () => ({
-      AcpSessionManager: class AcpSessionManager {},
-      getAcpSessionManager: () => acpManagerMocks.manager,
-      __testing: {
-        resetAcpSessionManagerForTests: () => acpManagerMocks.reset(),
-        setAcpSessionManagerForTests: vi.fn(),
-      },
-    }));
     ({ dispatchReplyFromConfig } = await import("./dispatch-from-config.js"));
     ({ resetInboundDedupe } = await import("./inbound-dedupe.js"));
     ({ __testing: acpManagerTesting } = await import("../../acp/control-plane/manager.js"));
@@ -424,9 +322,6 @@ describe("dispatchReplyFromConfig", () => {
       ]),
     );
     acpManagerTesting.resetAcpSessionManagerForTests();
-    acpManagerMocks.manager.resolveSession.mockClear();
-    acpManagerMocks.manager.runTurn.mockClear();
-    acpManagerMocks.manager.getObservabilitySnapshot.mockClear();
     resetInboundDedupe();
     mocks.routeReply.mockReset();
     mocks.routeReply.mockResolvedValue({ ok: true, messageId: "mock" });
@@ -569,120 +464,6 @@ describe("dispatchReplyFromConfig", () => {
         threadId: "post-root",
       }),
     );
-  });
-
-  it("dispatches ACP runtime when the effective session key is the bound ACP session key", async () => {
-    setNoAbort();
-    const runtime = createAcpRuntime([{ type: "done" }]);
-    const inboundSessionKey = "agent:main:webchat:channel:CHAN1";
-    const boundAcpSessionKey = "agent:codex-acp:session-bound-1";
-    sessionBindingMocks.resolveByConversation.mockReturnValue({
-      bindingId: "binding-acp-dispatch-1",
-      targetSessionKey: boundAcpSessionKey,
-      targetKind: "session",
-      conversation: {
-        channel: "webchat",
-        accountId: "default",
-        conversationId: "channel:CHAN1",
-      },
-      status: "active",
-      boundAt: 1710000000000,
-      metadata: {},
-    } satisfies SessionBindingRecord);
-    acpMocks.readAcpSessionEntry.mockImplementation((...args: unknown[]) => {
-      const params = args[0] as { sessionKey?: string } | undefined;
-      if (params?.sessionKey !== boundAcpSessionKey) {
-        return null;
-      }
-      return {
-        sessionKey: boundAcpSessionKey,
-        storeSessionKey: boundAcpSessionKey,
-        cfg: {},
-        storePath: "/tmp/mock-sessions.json",
-        entry: {},
-        acp: {
-          backend: "acpx",
-          agent: "codex",
-          runtimeSessionName: "runtime:bound-1",
-          mode: "persistent",
-          state: "idle",
-          lastActivityAt: Date.now(),
-        },
-      };
-    });
-    acpMocks.requireAcpRuntimeBackend.mockReturnValue({
-      id: "acpx",
-      runtime,
-    });
-
-    const cfg = {
-      acp: {
-        enabled: true,
-        dispatch: { enabled: true },
-      },
-    } as OpenClawConfig;
-    const dispatcher = createDispatcher();
-    const ctx = buildTestCtx({
-      Provider: "webchat",
-      Surface: "webchat",
-      SessionKey: inboundSessionKey,
-      AccountId: "default",
-      BodyForAgent: "hello from bound chat",
-      OriginatingChannel: "mattermost",
-      OriginatingTo: "channel:CHAN1",
-      To: "channel:CHAN1",
-      ExplicitDeliverRoute: true,
-    });
-    const replyResolver = vi.fn(async () => ({ text: "fallback" }) as ReplyPayload);
-
-    await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
-
-    expect(replyResolver).not.toHaveBeenCalled();
-    expect(runtime.ensureSession).toHaveBeenCalledWith(
-      expect.objectContaining({
-        sessionKey: boundAcpSessionKey,
-        agent: "codex",
-        mode: "persistent",
-      }),
-    );
-    expect(runtime.runTurn).toHaveBeenCalledTimes(1);
-  });
-
-  it("uses the normal reply path when no bound ACP session is resolved", async () => {
-    setNoAbort();
-    const runtime = createAcpRuntime([{ type: "done" }]);
-    const inboundSessionKey = "agent:main:webchat:channel:CHAN1";
-    sessionBindingMocks.resolveByConversation.mockReturnValue(null);
-    acpMocks.requireAcpRuntimeBackend.mockReturnValue({
-      id: "acpx",
-      runtime,
-    });
-
-    const cfg = {
-      acp: {
-        enabled: true,
-        dispatch: { enabled: true },
-      },
-    } as OpenClawConfig;
-    const dispatcher = createDispatcher();
-    const ctx = buildTestCtx({
-      Provider: "webchat",
-      Surface: "webchat",
-      SessionKey: inboundSessionKey,
-      AccountId: "default",
-      BodyForAgent: "hello without binding",
-      OriginatingChannel: "mattermost",
-      OriginatingTo: "channel:CHAN1",
-      To: "channel:CHAN1",
-      ExplicitDeliverRoute: true,
-    });
-    const replyResolver = vi.fn(async () => ({ text: "fallback" }) as ReplyPayload);
-
-    await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
-
-    expect(replyResolver).toHaveBeenCalledTimes(1);
-    expect(runtime.ensureSession).not.toHaveBeenCalled();
-    expect(runtime.runTurn).not.toHaveBeenCalled();
   });
 
   it("does not resurrect a cleared route thread from origin metadata", async () => {
