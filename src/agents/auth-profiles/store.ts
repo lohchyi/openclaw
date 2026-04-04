@@ -523,11 +523,13 @@ function loadAuthProfileStoreForAgent(
       profiles: {},
     };
     applyLegacyStore(store, authPathLegacy);
-    const mergedOAuth = mergeOAuthFileIntoStore(store);
-    const syncedCli = syncExternalCliCredentialsTimed(store, { log: !readOnly });
+    // These functions modify store in-place (side effects matter, return values not needed here)
+    void mergeOAuthFileIntoStore(store);
+    void syncExternalCliCredentialsTimed(store, { log: !readOnly });
     const forceReadOnly = process.env.OPENCLAW_AUTH_STORE_READONLY === "1";
-    // Simplified: authPathLegacy is already truthy in this branch (fixes Greptile P2 feedback)
-    const shouldWrite = !readOnly && !forceReadOnly && (mergedOAuth || syncedCli);
+    // Always persist legacy migration when not read-only (fixes Greptile P1 feedback)
+    // In this branch, authPathLegacy is already truthy, so we should always write
+    const shouldWrite = !readOnly && !forceReadOnly;
     if (shouldWrite) {
       saveJsonFile(authPath, store);
     }
