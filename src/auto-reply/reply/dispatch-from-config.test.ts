@@ -257,17 +257,6 @@ vi.mock("../../media-understanding/runner.js", () => ({
     },
   })),
 }));
-vi.mock("../../media-understanding/apply.js", () => ({
-  applyMediaUnderstanding: vi.fn(async ({ ctx }: { ctx: MsgContext }) => ({
-    outputs: [],
-    decisions: [],
-    appliedImage: false,
-    appliedAudio: false,
-    appliedVideo: false,
-    appliedFile: false,
-    ctx,
-  })),
-}));
 vi.mock("./dispatch-from-config.runtime.js", () => ({
   createInternalHookEvent: internalHookMocks.createInternalHookEvent,
   loadSessionStore: sessionStoreMocks.loadSessionStore,
@@ -279,41 +268,6 @@ vi.mock("./dispatch-from-config.runtime.js", () => ({
 vi.mock("../../plugins/hook-runner-global.js", () => ({
   getGlobalHookRunner: () => hookMocks.runner,
   getGlobalPluginRegistry: () => hookMocks.registry,
-}));
-vi.mock("../../hooks/message-hook-mappers.js", () => ({
-  deriveInboundMessageHookContext: vi.fn((ctx: MsgContext, extra?: Record<string, unknown>) => ({
-    channelId: ctx.Surface ?? ctx.Provider ?? "webchat",
-    accountId: ctx.AccountId ?? "default",
-    conversationId: ctx.To ?? ctx.OriginatingTo ?? "channel:CHAN1",
-    senderId: ctx.From ?? "sender",
-    isGroup: ctx.ChatType === "group",
-    timestamp: Date.now(),
-    body: ctx.Body ?? "",
-    bodyForAgent: ctx.BodyForAgent ?? ctx.Body ?? "",
-    ...extra,
-  })),
-  toPluginInboundClaimContext: vi.fn((hookContext: Record<string, unknown>) => ({
-    channelId: hookContext.channelId,
-    accountId: hookContext.accountId,
-    conversationId: hookContext.conversationId,
-    senderId: hookContext.senderId,
-  })),
-  toPluginInboundClaimEvent: vi.fn((hookContext: Record<string, unknown>) => hookContext),
-  toInternalMessageReceivedContext: vi.fn((hookContext: Record<string, unknown>) => hookContext),
-  toPluginMessageContext: vi.fn((hookContext: Record<string, unknown>) => hookContext),
-  toPluginMessageReceivedEvent: vi.fn((hookContext: Record<string, unknown>) => hookContext),
-}));
-vi.mock("../../plugins/conversation-binding.js", () => ({
-  buildPluginBindingDeclinedText: vi.fn(() => "declined"),
-  buildPluginBindingErrorText: vi.fn(() => "error"),
-  buildPluginBindingUnavailableText: vi.fn(() => "unavailable"),
-  hasShownPluginBindingFallbackNotice: vi.fn(() => false),
-  isPluginOwnedSessionBindingRecord: vi.fn(() => false),
-  markPluginBindingFallbackNoticeShown: vi.fn(),
-  toPluginConversationBinding: vi.fn(),
-  __testing: {
-    reset: vi.fn(),
-  },
 }));
 vi.mock("../../acp/runtime/session-meta.js", () => ({
   listAcpSessionEntries: acpMocks.listAcpSessionEntries,
@@ -341,14 +295,11 @@ vi.mock("../../infra/outbound/session-binding-service.js", () => ({
     unbind: vi.fn(async () => []),
   }),
 }));
-vi.mock("../../channels/plugins/index.js", () => ({
-  getChannelPlugin: vi.fn(() => undefined),
-  normalizeChannelId: vi.fn((value: string | null | undefined) =>
-    typeof value === "string" ? value.trim().toLowerCase() || undefined : undefined,
-  ),
-}));
 vi.mock("../../infra/agent-events.js", () => ({
   emitAgentEvent: (params: unknown) => agentEventMocks.emitAgentEvent(params),
+}));
+vi.mock("../../infra/outbound/message-action-runner.js", () => ({
+  runMessageAction: vi.fn(async () => undefined),
 }));
 vi.mock("../../tts/tts.js", () => ({
   maybeApplyTtsToPayload: (params: unknown) => ttsMocks.maybeApplyTtsToPayload(params),
@@ -362,27 +313,6 @@ vi.mock("../../tts/tts-config.js", () => ({
   normalizeTtsAutoMode: (value: unknown) => ttsMocks.normalizeTtsAutoMode(value),
   resolveConfiguredTtsMode: (cfg: OpenClawConfig) => ttsMocks.resolveTtsConfig(cfg).mode,
 }));
-vi.mock("./dispatch-acp-delivery.js", () => ({
-  createAcpDispatchDeliveryCoordinator: vi.fn(() => ({
-    startReplyLifecycle: vi.fn(async () => {}),
-    deliver: vi.fn(async () => true),
-    getBlockCount: vi.fn(() => 0),
-    getAccumulatedBlockText: vi.fn(() => ""),
-    settleVisibleText: vi.fn(async () => {}),
-    hasDeliveredFinalReply: vi.fn(() => false),
-    hasDeliveredVisibleText: vi.fn(() => false),
-    hasFailedVisibleTextDelivery: vi.fn(() => false),
-    getRoutedCounts: vi.fn(() => ({ tool: 0, block: 0, final: 0 })),
-    applyRoutedCounts: vi.fn(),
-  })),
-}));
-vi.mock("./acp-projector.js", () => ({
-  createAcpReplyProjector: vi.fn(() => ({
-    onEvent: vi.fn(async () => {}),
-    flush: vi.fn(async () => {}),
-  })),
-}));
-
 const noAbortResult = { handled: false, aborted: false } as const;
 const emptyConfig = {} as OpenClawConfig;
 let dispatchReplyFromConfig: typeof import("./dispatch-from-config.js").dispatchReplyFromConfig;
