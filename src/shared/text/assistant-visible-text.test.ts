@@ -160,6 +160,14 @@ describe("stripAssistantInternalScaffolding", () => {
       expectVisibleText("Use <tool_call> to invoke tools.", "Use <tool_call> to invoke tools.");
     });
 
+    it("strips self-closing <tool_call/> tags", () => {
+      expectVisibleText("prefix <tool_call/> suffix", "prefix  suffix");
+    });
+
+    it("strips self-closing <function_calls .../> tags", () => {
+      expectVisibleText('prefix <function_calls name="x"/> suffix', "prefix  suffix");
+    });
+
     it("preserves XML-style explanations after lone <tool_call> tags", () => {
       expectVisibleText("Use <tool_call><arg> literally.", "Use <tool_call><arg> literally.");
     });

@@ -171,9 +171,13 @@ function stripToolCallXmlTags(text: string): string {
 
     if (!inToolCallBlock) {
       result += text.slice(lastIndex, idx);
+      if (tag.isSelfClosing) {
+        lastIndex = tag.end;
+        idx = Math.max(idx, tag.end - 1);
+        continue;
+      }
       if (
         !tag.isClose &&
-        !tag.isSelfClosing &&
         looksLikeToolCallPayloadStart(text, tag.isTruncated ? tag.contentStart : tag.end)
       ) {
         inToolCallBlock = true;
