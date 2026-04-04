@@ -156,14 +156,15 @@ const CONTAM_ENVELOPE_RE =
 const CONTAM_CSS_RE =
   /(?:^|\n)\s*(?:[a-z-]+\s*:\s*[^;]+;\s*){3,}(?:\n|$)/gm;
 
-/** Matches repeated structural markers like ````{json}` or repeated backtick fences. */
-const CONTAM_FENCE_RE = /```[^`\n]*```/g;
+/** Matches empty backtick fence pairs with no content (```  ```).
+ *  Does NOT match inline backtick spans with content (e.g. ```json```) */
+const CONTAM_FENCE_RE = /```\s*```/g;
 
 /** Matches lines that are purely code-like debris (e.g. `.copyOf(randID));`).
- *  Narrow: requires leading `.` (method chain debris) OR trailing `));` (double-close debris)
- *  to avoid stripping valid prose like `client.send(...)` or `npm.install("pkg")`. */
+ *  Only matches dot-prefix method chains — does not match closing braces
+ *  or word.word() patterns to avoid stripping valid code examples. */
 const CONTAM_CODE_DEBRIS_RE =
-  /(?:^|\n)\s*(?:\.\w+\([^)]*\)\)?;?|\}\s*\)?\s*;?\s*$)/gm;
+  /(?:^|\n)\s*\.\w+\([^)]*\)\)?;?/gm;
 
 /** Matches copyright / powered-by / notification-settings footers that leaked. */
 const CONTAM_FOOTER_RE =
