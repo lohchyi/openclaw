@@ -9,6 +9,7 @@ import { shouldSuppressLocalExecApprovalPrompt } from "../../channels/plugins/ex
 import type { OpenClawConfig } from "../../config/config.js";
 import { parseSessionThreadInfo } from "../../config/sessions/delivery-info.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import type { TtsAutoMode } from "../../config/types.tts.js";
 import { logVerbose } from "../../globals.js";
 import { fireAndForgetHook } from "../../hooks/fire-and-forget.js";
 import {
@@ -45,6 +46,7 @@ import {
   type GetReplyOptions,
   type ReplyPayload,
 } from "../types.js";
+import { resolveConversationBindingContextFromMessage } from "./conversation-binding-input.js";
 import {
   createInternalHookEvent,
   loadSessionStore,
@@ -124,6 +126,35 @@ const isInboundAudioContext = (ctx: FinalizedMsgContext): boolean => {
   return AUDIO_HEADER_RE.test(trimmed);
 };
 
+const resolveAcpDispatchSessionKey = (
+  ctx: FinalizedMsgContext,
+  cfg: OpenClawConfig,
+): string | undefined => {
+  const targetSessionKey =
+    ctx.CommandSource === "native" ? ctx.CommandTargetSessionKey?.trim() : undefined;
+  if (targetSessionKey) {
+    return targetSessionKey;
+  }
+  const binding = resolveConversationBindingContextFromMessage({ cfg, ctx });
+  if (!binding) {
+    return ctx.SessionKey?.trim();
+  }
+  const boundRecord = resolveConversationBindingRecord({
+    channel: binding.channel,
+    accountId: binding.accountId,
+    conversationId: binding.conversationId,
+    ...(binding.parentConversationId
+      ? { parentConversationId: binding.parentConversationId }
+      : {}),
+  });
+  const boundSessionKey = boundRecord?.targetSessionKey?.trim();
+  if (boundRecord && boundSessionKey) {
+    touchConversationBindingRecord(boundRecord.bindingId);
+    return boundSessionKey;
+  }
+  return ctx.SessionKey?.trim();
+};
+
 const resolveSessionStoreLookup = (
   ctx: FinalizedMsgContext,
   cfg: OpenClawConfig,
@@ -133,7 +164,17 @@ const resolveSessionStoreLookup = (
 } => {
   const targetSessionKey =
     ctx.CommandSource === "native" ? ctx.CommandTargetSessionKey?.trim() : undefined;
-  const sessionKey = (targetSessionKey ?? ctx.SessionKey)?.trim();
+  return resolveSessionStoreLookupByKey(targetSessionKey ?? ctx.SessionKey, cfg);
+};
+
+const resolveSessionStoreLookupByKey = (
+  rawSessionKey: string | undefined,
+  cfg: OpenClawConfig,
+): {
+  sessionKey?: string;
+  entry?: SessionEntry;
+} => {
+  const sessionKey = rawSessionKey?.trim();
   if (!sessionKey) {
     return {};
   }
@@ -150,6 +191,36 @@ const resolveSessionStoreLookup = (
       sessionKey,
     };
   }
+};
+
+type AcpDispatchSessionData = {
+  sessionKey?: string;
+  entry?: SessionEntry;
+  ttsAuto?: TtsAutoMode;
+  suppressUserDelivery: boolean;
+};
+
+const resolveAcpDispatchSessionData = (params: {
+  ctx: FinalizedMsgContext;
+  cfg: OpenClawConfig;
+  routeSessionKey: string | undefined;
+  routeSessionEntry: SessionEntry | undefined;
+}): AcpDispatchSessionData => {
+  const { ctx, cfg, routeSessionKey, routeSessionEntry } = params;
+  const sessionKey = resolveAcpDispatchSessionKey(ctx, cfg) ?? routeSessionKey;
+  const sessionStoreEntry =
+    sessionKey && sessionKey !== routeSessionKey
+      ? resolveSessionStoreLookupByKey(sessionKey, cfg)
+      : {
+          sessionKey: routeSessionKey,
+          entry: routeSessionEntry,
+        };
+  return {
+    sessionKey,
+    entry: sessionStoreEntry.entry,
+    ttsAuto: normalizeTtsAutoMode(sessionStoreEntry.entry?.ttsAuto),
+    suppressUserDelivery: isParentOwnedBackgroundAcpSession(sessionStoreEntry.entry),
+  };
 };
 
 export type DispatchFromConfigResult = {
@@ -226,13 +297,18 @@ export async function dispatchReplyFromConfig(params: {
   }
 
   const sessionStoreEntry = resolveSessionStoreLookup(ctx, cfg);
-  const acpDispatchSessionKey = sessionStoreEntry.sessionKey ?? sessionKey;
+  const routeSessionKey = sessionStoreEntry.sessionKey ?? sessionKey;
+  const acpDispatchSession = resolveAcpDispatchSessionData({
+    ctx,
+    cfg,
+    routeSessionKey,
+    routeSessionEntry: sessionStoreEntry.entry,
+  });
   // Restore route thread context only from the active turn or the thread-scoped session key.
   // Do not read thread ids from the normalised session store here: `origin.threadId` can be
   // folded back into lastThreadId/deliveryContext during store normalisation and resurrect a
   // stale route after thread delivery was intentionally cleared.
-  const routeThreadId =
-    ctx.MessageThreadId ?? parseSessionThreadInfo(acpDispatchSessionKey).threadId;
+  const routeThreadId = ctx.MessageThreadId ?? parseSessionThreadInfo(routeSessionKey).threadId;
   const inboundAudio = isInboundAudioContext(ctx);
   const sessionTtsAuto = normalizeTtsAutoMode(sessionStoreEntry.entry?.ttsAuto);
   const hookRunner = getGlobalHookRunner();
@@ -258,7 +334,6 @@ export async function dispatchReplyFromConfig(params: {
   // flow when the provider handles its own messages.
   //
   // Debug: `pnpm test src/auto-reply/reply/dispatch-from-config.test.ts`
-  const suppressAcpChildUserDelivery = isParentOwnedBackgroundAcpSession(sessionStoreEntry.entry);
   const routeReplyRuntime = await loadRouteReplyRuntime();
   const { originatingChannel, currentSurface, shouldRouteToOriginating, shouldSuppressTyping } =
     resolveReplyRoutingDecision({
@@ -267,7 +342,7 @@ export async function dispatchReplyFromConfig(params: {
       explicitDeliverRoute: ctx.ExplicitDeliverRoute,
       originatingChannel: ctx.OriginatingChannel,
       originatingTo: ctx.OriginatingTo,
-      suppressDirectUserDelivery: suppressAcpChildUserDelivery,
+      suppressDirectUserDelivery: acpDispatchSession.suppressUserDelivery,
       isRoutableChannel: routeReplyRuntime.isRoutableChannel,
     });
   const originatingTo = ctx.OriginatingTo;
@@ -501,7 +576,7 @@ export async function dispatchReplyFromConfig(params: {
     const sendPolicy = resolveSendPolicy({
       cfg,
       entry: sessionStoreEntry.entry,
-      sessionKey: sessionStoreEntry.sessionKey ?? sessionKey,
+      sessionKey: routeSessionKey,
       channel:
         sessionStoreEntry.entry?.channel ??
         ctx.OriginatingChannel ??
@@ -512,7 +587,7 @@ export async function dispatchReplyFromConfig(params: {
     });
     if (sendPolicy === "deny" && !bypassAcpForCommand) {
       logVerbose(
-        `Send blocked by policy for session ${sessionStoreEntry.sessionKey ?? sessionKey ?? "unknown"}`,
+        `Send blocked by policy for session ${routeSessionKey ?? "unknown"}`,
       );
       const counts = dispatcher.getQueuedCounts();
       recordProcessed("completed", { reason: "send_policy_deny" });
@@ -606,12 +681,12 @@ export async function dispatchReplyFromConfig(params: {
       cfg,
       dispatcher,
       runId: params.replyOptions?.runId,
-      sessionKey: acpDispatchSessionKey,
+      sessionKey: acpDispatchSession.sessionKey,
       abortSignal: params.replyOptions?.abortSignal,
       inboundAudio,
-      sessionTtsAuto,
+      sessionTtsAuto: acpDispatchSession.ttsAuto,
       ttsChannel,
-      suppressUserDelivery: suppressAcpChildUserDelivery,
+      suppressUserDelivery: acpDispatchSession.suppressUserDelivery,
       shouldRouteToOriginating,
       originatingChannel,
       originatingTo,
@@ -758,11 +833,12 @@ export async function dispatchReplyFromConfig(params: {
         cfg,
         dispatcher,
         runId: params.replyOptions?.runId,
-        sessionKey: acpDispatchSessionKey,
+        sessionKey: acpDispatchSession.sessionKey,
         abortSignal: params.replyOptions?.abortSignal,
         inboundAudio,
-        sessionTtsAuto,
+        sessionTtsAuto: acpDispatchSession.ttsAuto,
         ttsChannel,
+        suppressUserDelivery: acpDispatchSession.suppressUserDelivery,
         shouldRouteToOriginating,
         originatingChannel,
         originatingTo,
