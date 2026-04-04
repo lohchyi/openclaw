@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { castAgentMessage } from "../test-helpers/agent-message-fixtures.js";
 import {
   CONTEXT_LIMIT_TRUNCATION_NOTICE,
+  DUPLICATE_TOOL_RESULT_PLACEHOLDER,
   PREEMPTIVE_CONTEXT_OVERFLOW_MESSAGE,
   PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER,
   installToolResultContextGuard,
@@ -23,6 +24,14 @@ function makeToolResult(id: string, text: string): AgentMessage {
     toolName: "read",
     content: [{ type: "text", text }],
     isError: false,
+    timestamp: Date.now(),
+  });
+}
+
+function makeAssistantToolCall(id: string, args: Record<string, unknown>): AgentMessage {
+  return castAgentMessage({
+    role: "assistant",
+    content: [{ type: "toolCall", id, name: "read", arguments: args }],
     timestamp: Date.now(),
   });
 }
@@ -166,7 +175,7 @@ describe("installToolResultContextGuard", () => {
     expect(toolResultTexts.join("\n")).not.toContain(CONTEXT_LIMIT_TRUNCATION_NOTICE);
   });
 
-  it("truncates an individually oversized tool result with a context-limit notice", async () => {
+  it("truncates an individually oversized tool result with a recall notice", async () => {
     const agent = makeGuardableAgent();
 
     installToolResultContextGuard({
@@ -180,7 +189,8 @@ describe("installToolResultContextGuard", () => {
 
     const newResultText = getToolResultText(contextForNextCall[0]);
     expect(newResultText.length).toBeLessThan(5_000);
-    expect(newResultText).toContain(CONTEXT_LIMIT_TRUNCATION_NOTICE);
+    expect(newResultText).toContain("[Truncated: original");
+    expect(newResultText).toContain("Full output available via tool recall.");
   });
 
   it("keeps compacting newest-first until overflow clears, reaching older tool results when needed", async () => {
@@ -216,6 +226,34 @@ describe("installToolResultContextGuard", () => {
     const transformedMessages = transformed as AgentMessage[];
     const oldResultText = getToolResultText(transformedMessages[1]);
     expect(oldResultText).toBe(PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER);
+  });
+
+  it("collapses duplicate tool results that share identical params and output", async () => {
+    const agent = makeGuardableAgent();
+
+    installToolResultContextGuard({
+      agent,
+      contextWindowTokens: 100_000,
+      toolResultMaxTokens: 2_000,
+    });
+
+    const contextForNextCall = [
+      makeUser("compare duplicate reads"),
+      makeAssistantToolCall("call_1", { path: "README.md" }),
+      makeToolResult("call_1", "same output"),
+      makeAssistantToolCall("call_2", { path: "README.md" }),
+      makeToolResult("call_2", "same output"),
+      makeAssistantToolCall("call_3", { path: "README.md" }),
+      makeToolResult("call_3", "same output"),
+    ];
+
+    await agent.transformContext?.(contextForNextCall, new AbortController().signal);
+
+    expect(getToolResultText(contextForNextCall[2])).toContain(
+      "This tool was called 3 times with identical results. Showing once.",
+    );
+    expect(getToolResultText(contextForNextCall[4])).toBe(DUPLICATE_TOOL_RESULT_PLACEHOLDER);
+    expect(getToolResultText(contextForNextCall[6])).toBe("same output");
   });
 
   it("handles legacy role=tool string outputs when enforcing context budget", async () => {
