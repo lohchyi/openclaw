@@ -420,6 +420,7 @@ export async function runCronIsolatedAgentTurn(params: {
   // must not prevent the actual agent run from executing.
   cronSession.sessionEntry.modelProvider = provider;
   cronSession.sessionEntry.model = model;
+  cronSession.sessionEntry.modelIsFromFallback = false;
   cronSession.sessionEntry.systemSent = true;
   try {
     await persistSessionEntry();
@@ -470,6 +471,13 @@ export async function runCronIsolatedAgentTurn(params: {
   let runResult: Awaited<ReturnType<typeof runEmbeddedPiAgent>> | undefined;
   let fallbackProvider = liveSelection.provider;
   let fallbackModel = liveSelection.model;
+  // Snapshot the originally configured provider/model before the retry loop
+  // so isFromFallback compares against the true primary, not a value already
+  // rewritten to the fallback by a prior runPrompt() call.  Updated on
+  // LiveSessionModelSwitchError so intentional live switches are not
+  // misclassified as fallback.
+  let configuredProvider = liveSelection.provider;
+  let configuredModel = liveSelection.model;
   const runStartedAt = Date.now();
   let runEndedAt = runStartedAt;
   try {
@@ -632,6 +640,11 @@ export async function runCronIsolatedAgentTurn(params: {
           };
           fallbackProvider = err.provider;
           fallbackModel = err.model;
+          // A live model switch is an intentional correction, not a fallback.
+          // Update the configured baseline so the post-run comparison does not
+          // incorrectly flag the session as using a fallback model.
+          configuredProvider = err.provider;
+          configuredModel = err.model;
           syncSessionEntryLiveSelection();
           // Persist the corrected model before retrying so sessions_list
           // reflects the real model even if the retry also fails.
@@ -722,9 +735,14 @@ export async function runCronIsolatedAgentTurn(params: {
       resolvePositiveContextTokens(cronSession.sessionEntry.contextTokens) ??
       DEFAULT_CONTEXT_TOKENS;
 
+    // Model is from fallback if the successfully-used provider/model differs
+    // from the originally configured primary (not the mutable `provider`/`model`
+    // which runPrompt() may have already rewritten to the fallback).
+    const isFromFallback = providerUsed !== configuredProvider || modelUsed !== configuredModel;
     setSessionRuntimeModel(cronSession.sessionEntry, {
       provider: providerUsed,
       model: modelUsed,
+      isFromFallback,
     });
     cronSession.sessionEntry.contextTokens = contextTokens;
     if (isCliProvider(providerUsed, cfgWithAgentDefaults)) {
