@@ -175,16 +175,39 @@ export async function runCli(argv: string[] = process.argv) {
 
     const { buildProgram } = await import("./program.js");
     const program = buildProgram();
-    const { installUnhandledRejectionHandler } = await import("../infra/unhandled-rejections.js");
+    const {
+      installUnhandledRejectionHandler,
+      isAbortError,
+      isTransientNetworkError,
+      isTransientSqliteError,
+    } = await import("../infra/unhandled-rejections.js");
 
     // Global error handlers to prevent silent crashes from unhandled rejections/exceptions.
     // These log the error and exit gracefully instead of crashing without trace.
-    installUnhandledRejectionHandler();
+    // Guard each event type independently so that an external listener on one
+    // event (e.g., a test harness adding "uncaughtException") does not prevent
+    // the other handler from being installed.
+    if (process.listenerCount("unhandledRejection") === 0) {
+      installUnhandledRejectionHandler();
+    }
 
-    process.on("uncaughtException", (error) => {
-      console.error("[openclaw] Uncaught exception:", formatUncaughtError(error));
-      process.exit(1);
-    });
+    if (process.listenerCount("uncaughtException") === 0) {
+      process.on("uncaughtException", (error) => {
+        if (isAbortError(error)) {
+          console.warn("[openclaw] Suppressed uncaught AbortError:", formatUncaughtError(error));
+          return;
+        }
+        if (isTransientNetworkError(error) || isTransientSqliteError(error)) {
+          console.warn(
+            "[openclaw] Non-fatal uncaught exception (continuing):",
+            formatUncaughtError(error),
+          );
+          return;
+        }
+        console.error("[openclaw] Uncaught exception:", formatUncaughtError(error));
+        process.exit(1);
+      });
+    }
 
     const parseArgv = rewriteUpdateFlagArgv(normalizedArgv);
     // Register the primary command (builtin or subcli) so help and command parsing
