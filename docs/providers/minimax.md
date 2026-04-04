@@ -10,6 +10,11 @@ title: "MiniMax"
 
 OpenClaw's MiniMax provider defaults to **MiniMax M2.7**.
 
+MiniMax also provides:
+
+- bundled speech synthesis via T2A v2
+- bundled `web_search` through the MiniMax Coding Plan search API
+
 ## Model lineup
 
 - `MiniMax-M2.7`: default hosted reasoning model.
@@ -44,8 +49,24 @@ When onboarding or API-key setup writes explicit `models.providers.minimax`
 entries, OpenClaw materializes `MiniMax-M2.7` and
 `MiniMax-M2.7-highspeed` with `input: ["text", "image"]`.
 
-The bundled MiniMax provider catalog itself currently advertises those chat
-refs as text-only metadata until explicit provider config is materialized.
+The bundled MiniMax provider catalog also advertises image input on those M2.7
+chat refs, so image-capable routing can use MiniMax without requiring explicit
+provider config first.
+
+## Web search
+
+The MiniMax plugin also registers `web_search` through the MiniMax Coding Plan
+search API.
+
+- Provider id: `minimax`
+- Structured results: titles, URLs, snippets, related queries
+- Preferred env var: `MINIMAX_CODE_PLAN_KEY`
+- Accepted env alias: `MINIMAX_CODING_API_KEY`
+- Compatibility fallback: `MINIMAX_API_KEY` when it already points at a coding-plan token
+- Region reuse: `plugins.entries.minimax.config.webSearch.region`, then `MINIMAX_API_HOST`, then MiniMax provider base URLs
+
+Config lives under `plugins.entries.minimax.config.webSearch.*`.
+See [MiniMax Search](/tools/minimax-search).
 
 ## Choose a setup
 
@@ -122,6 +143,12 @@ openclaw onboard --auth-choice minimax-cn-api
 }
 ```
 
+On the Anthropic-compatible streaming path, OpenClaw now disables MiniMax
+thinking by default unless you explicitly set `thinking` yourself. MiniMax's
+streaming endpoint emits `reasoning_content` in OpenAI-style delta chunks
+instead of native Anthropic thinking blocks, which can leak internal reasoning
+into visible output if left enabled implicitly.
+
 ### MiniMax M2.7 as fallback (example)
 
 **Best for:** keep your strongest latest-generation model as primary, fail over to MiniMax M2.7.
@@ -175,6 +202,11 @@ Current MiniMax auth choices in the wizard/CLI:
 - Model refs are `minimax/<model>`.
 - Default chat model: `MiniMax-M2.7`
 - Alternate chat model: `MiniMax-M2.7-highspeed`
+- On `api: "anthropic-messages"`, OpenClaw injects
+  `thinking: { type: "disabled" }` unless thinking is already explicitly set in
+  params/config.
+- `/fast on` or `params.fastMode: true` rewrites `MiniMax-M2.7` to
+  `MiniMax-M2.7-highspeed` on the Anthropic-compatible stream path.
 - Onboarding and direct API-key setup write explicit model definitions with
   `input: ["text", "image"]` for both M2.7 variants
 - The bundled provider catalog currently exposes the chat refs as text-only
