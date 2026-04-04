@@ -15,6 +15,7 @@ import { resolveGatewayAuth } from "../../gateway/auth.js";
 import type { GatewayWsLogStyle } from "../../gateway/ws-logging.js";
 import { setGatewayWsLogStyle } from "../../gateway/ws-logging.js";
 import { setVerbose } from "../../globals.js";
+import { checkCrashLoopAndAbort, CrashLoopAbortError } from "../../infra/crash-loop-sentinel.js";
 import { GatewayLockError } from "../../infra/gateway-lock.js";
 import { formatPortDiagnostics, inspectPortUsage } from "../../infra/ports.js";
 import { cleanStaleGatewayProcessesSync } from "../../infra/restart-stale-pids.js";
@@ -210,6 +211,19 @@ function isHealthyGatewayLockError(err: unknown): boolean {
 }
 
 async function runGatewayCommand(opts: GatewayRunOpts) {
+  // Check for crash loop before any other startup work. Throws CrashLoopAbortError
+  // (exitCode 78 / EX_CONFIG) if 3+ starts in 60s are detected, preventing infinite restart loops.
+  try {
+    await checkCrashLoopAndAbort();
+  } catch (err) {
+    if (err instanceof CrashLoopAbortError) {
+      process.stderr.write(err.message);
+      defaultRuntime.exit(err.exitCode);
+      return;
+    }
+    throw err;
+  }
+
   const isDevProfile = process.env.OPENCLAW_PROFILE?.trim().toLowerCase() === "dev";
   const devMode = Boolean(opts.dev) || isDevProfile;
   if (opts.reset && !devMode) {
