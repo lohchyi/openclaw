@@ -31,7 +31,7 @@ function stripToolCallXmlTags(text: string): string {
   cleaned = cleaned.replace(TOOL_CALL_LONE_TAG_RE, (match, _tag, offset) =>
     isInsideCode(offset, codeRegions) ? match : " ",
   );
-  return cleaned.replace(/  +/g, " ");
+  return cleaned;
 }
 
 function stripRelevantMemoriesTags(text: string): string {
