@@ -100,6 +100,15 @@ export interface PluginSdkFacadeTypeMap {
     };
     types: {};
   };
+  bailian: {
+    module: typeof import("@openclaw/bailian/api.js");
+    sourceModules: {
+      source1: {
+        module: typeof import("@openclaw/bailian/api.js");
+      };
+    };
+    types: {};
+  };
   deepseek: {
     module: typeof import("@openclaw/deepseek/api.js");
     sourceModules: {
@@ -214,8 +223,6 @@ export interface PluginSdkFacadeTypeMap {
     };
     types: {
       BuiltinMemoryEmbeddingProviderDoctorMetadata: import("@openclaw/memory-core/runtime-api.js").BuiltinMemoryEmbeddingProviderDoctorMetadata;
-      RepairShortTermPromotionArtifactsResult: import("@openclaw/memory-core/runtime-api.js").RepairShortTermPromotionArtifactsResult;
-      ShortTermAuditSummary: import("@openclaw/memory-core/runtime-api.js").ShortTermAuditSummary;
     };
   };
   "mattermost-policy": {
