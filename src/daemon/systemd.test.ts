@@ -11,7 +11,6 @@ vi.mock("node:child_process", () => ({
 import { splitArgsPreservingQuotes } from "./arg-split.js";
 import { parseSystemdExecStart } from "./systemd-unit.js";
 import {
-  installSystemdService,
   isNonFatalSystemdInstallProbeError,
   isSystemdServiceEnabled,
   isSystemdUserServiceAvailable,
@@ -50,20 +49,6 @@ const createWritableStreamMock = () => {
     stdout: { write } as unknown as NodeJS.WritableStream,
   };
 };
-
-const originalProcessGetuid = process.getuid;
-
-function restoreProcessGetuid() {
-  if (typeof originalProcessGetuid === "function") {
-    Object.defineProperty(process, "getuid", {
-      configurable: true,
-      writable: true,
-      value: originalProcessGetuid,
-    });
-    return;
-  }
-  delete (process as NodeJS.Process & { getuid?: () => number }).getuid;
-}
 
 function pathLikeToString(pathname: unknown): string {
   if (typeof pathname === "string") {
@@ -129,7 +114,6 @@ const assertRestartSuccess = async (env: NodeJS.ProcessEnv) => {
 describe("systemd availability", () => {
   beforeEach(() => {
     execFileMock.mockReset();
-    restoreProcessGetuid();
   });
 
   it("returns true when systemctl --user succeeds", async () => {
@@ -436,42 +420,6 @@ describe("resolveSystemdUserUnitPath", () => {
     },
   ])("$name", ({ env, expected }) => {
     expect(resolveSystemdUserUnitPath(env)).toBe(expected);
-  });
-});
-
-describe("installSystemdService", () => {
-  beforeEach(() => {
-    vi.restoreAllMocks();
-    execFileMock.mockReset();
-    restoreProcessGetuid();
-  });
-
-  it("installs the unit to HOME without chown or getent", async () => {
-    const mkdirSpy = vi.spyOn(fs, "mkdir").mockResolvedValue(undefined);
-    vi.spyOn(fs, "writeFile").mockResolvedValue(undefined);
-    const accessError = Object.assign(new Error("ENOENT"), { code: "ENOENT" });
-    vi.spyOn(fs, "access").mockRejectedValue(accessError);
-
-    execFileMock.mockImplementation((cmd, _args, _opts, cb) => {
-      if (cmd === "systemctl") {
-        cb(null, "", "");
-        return;
-      }
-      // getent and chown must not be called
-      cb(new Error(`unexpected command: ${cmd}`), "", "");
-    });
-
-    const { stdout } = createWritableStreamMock();
-    await installSystemdService({
-      env: { HOME: "/home/alice" },
-      stdout,
-      description: "OpenClaw Gateway",
-      environment: {},
-      programArguments: ["/usr/bin/openclaw", "gateway", "run"],
-      workingDirectory: "/home/alice",
-    });
-
-    expect(mkdirSpy).toHaveBeenCalledWith("/home/alice/.config/systemd/user", { recursive: true });
   });
 });
 

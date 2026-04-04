@@ -5,9 +5,14 @@ import {
   isGatewayDaemonRuntime,
 } from "../../commands/daemon-runtime.js";
 import { resolveGatewayInstallToken } from "../../commands/gateway-install-token.js";
+import { ensureSystemdUserLingerNonInteractive } from "../../commands/systemd-linger.js";
 import { readBestEffortConfig, resolveGatewayPort } from "../../config/config.js";
+import { resolveGatewaySystemdServiceName } from "../../daemon/constants.js";
 import { resolveGatewayService } from "../../daemon/service.js";
-import { isNonFatalSystemdInstallProbeError } from "../../daemon/systemd.js";
+import {
+  isNonFatalSystemdInstallProbeError,
+  readSystemdServiceRuntime,
+} from "../../daemon/systemd.js";
 import { defaultRuntime } from "../../runtime.js";
 import { formatCliCommand } from "../command-format.js";
 import { buildDaemonServiceSnapshot, installDaemonServiceAndEmit } from "./response.js";
@@ -154,6 +159,37 @@ export async function runDaemonInstall(opts: DaemonInstallOptions) {
       });
     },
   });
+
+  if (!json && process.platform === "linux") {
+    await ensureSystemdUserLingerNonInteractive({ runtime: defaultRuntime });
+    await warnIfGatewayServiceNotRunning({ env: installEnv });
+  }
+}
+
+async function warnIfGatewayServiceNotRunning(params: { env: NodeJS.ProcessEnv }): Promise<void> {
+  try {
+    const runtime = await readSystemdServiceRuntime(params.env);
+    if (runtime.status === "running") {
+      return;
+    }
+    const serviceName = resolveGatewaySystemdServiceName(params.env.OPENCLAW_PROFILE);
+    const detail = [runtime.state, runtime.subState].filter(Boolean).join("/");
+    const detailSuffix = detail ? ` (${detail})` : "";
+    defaultRuntime.log(`Warning: Gateway service is not running after install${detailSuffix}.`);
+    if (runtime.status === "unknown" || runtime.detail) {
+      defaultRuntime.log(
+        `  Unable to read systemd service status. Ensure systemd + loginctl are available.`,
+      );
+    }
+    defaultRuntime.log(
+      `  Check status with: ${formatCliCommand(`systemctl --user status ${serviceName}`)}`,
+    );
+    defaultRuntime.log(
+      `  View logs with: ${formatCliCommand(`journalctl --user -u ${serviceName} -n 50`)}`,
+    );
+  } catch {
+    // Non-fatal — best-effort post-install diagnostic only.
+  }
 }
 
 async function gatewayServiceNeedsAutoNodeExtraCaCertsRefresh(params: {
