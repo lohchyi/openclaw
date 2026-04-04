@@ -129,7 +129,6 @@ vi.mock("../agents/auth-profiles.js", () => {
 });
 
 const providerRuntimeMocks = vi.hoisted(() => ({
-  resolveProviderUsageAuthWithPluginMock: vi.fn(async (..._args: unknown[]) => null),
   providerRuntimeMock: {
     augmentModelCatalogWithProviderPlugins: vi.fn((catalog: unknown) => catalog),
     buildProviderAuthDoctorHintWithPlugin: vi.fn(() => undefined),
@@ -153,28 +152,29 @@ const providerRuntimeMocks = vi.hoisted(() => ({
     resolveProviderRuntimePlugin: vi.fn(() => undefined),
     resolveProviderStreamFn: vi.fn(() => undefined),
     resolveProviderSyntheticAuthWithPlugin: vi.fn(() => undefined),
-    resolveProviderUsageSnapshotWithPlugin: vi.fn(async () => undefined),
     resolveProviderXHighThinking: vi.fn(() => undefined),
     runProviderDynamicModel: vi.fn(() => undefined),
     wrapProviderStreamFn: vi.fn(() => undefined),
   },
 }));
 
-vi.mock("../plugins/provider-runtime.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../plugins/provider-runtime.js")>();
+vi.mock("../plugins/provider-runtime.js", async () => {
+  const actual = await vi.importActual<typeof import("../plugins/provider-runtime.js")>(
+    "../plugins/provider-runtime.js",
+  );
   return {
     ...actual,
     ...providerRuntimeMocks.providerRuntimeMock,
-    resolveProviderUsageAuthWithPlugin: providerRuntimeMocks.resolveProviderUsageAuthWithPluginMock,
   };
 });
 
-vi.mock("../plugins/provider-runtime.ts", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../plugins/provider-runtime.ts")>();
+vi.mock("../plugins/provider-runtime.ts", async () => {
+  const actual = await vi.importActual<typeof import("../plugins/provider-runtime.ts")>(
+    "../plugins/provider-runtime.ts",
+  );
   return {
     ...actual,
     ...providerRuntimeMocks.providerRuntimeMock,
-    resolveProviderUsageAuthWithPlugin: providerRuntimeMocks.resolveProviderUsageAuthWithPluginMock,
   };
 });
 
@@ -190,6 +190,7 @@ vi.mock("../agents/auth-profiles/external-cli-sync.js", () => ({
 let resolveProviderAuths: typeof import("./provider-usage.auth.js").resolveProviderAuths;
 let clearRuntimeAuthProfileStoreSnapshots: typeof import("../agents/auth-profiles.js").clearRuntimeAuthProfileStoreSnapshots;
 let clearConfigCache: typeof import("../config/config.js").clearConfigCache;
+let clearRuntimeConfigSnapshot: typeof import("../config/config.js").clearRuntimeConfigSnapshot;
 
 describe("resolveProviderAuths key normalization", () => {
   let suiteRoot = "";
@@ -204,6 +205,9 @@ describe("resolveProviderAuths key normalization", () => {
 
   beforeAll(async () => {
     suiteRoot = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-provider-auth-suite-"));
+    ({ resolveProviderAuths } = await import("./provider-usage.auth.js"));
+    ({ clearRuntimeAuthProfileStoreSnapshots } = await import("../agents/auth-profiles.js"));
+    ({ clearConfigCache, clearRuntimeConfigSnapshot } = await import("../config/config.js"));
   });
 
   afterAll(async () => {
@@ -212,18 +216,14 @@ describe("resolveProviderAuths key normalization", () => {
     suiteCase = 0;
   });
 
-  beforeEach(async () => {
-    vi.resetModules();
-    ({ resolveProviderAuths } = await import("./provider-usage.auth.js"));
-    ({ clearRuntimeAuthProfileStoreSnapshots } = await import("../agents/auth-profiles.js"));
-    ({ clearConfigCache } = await import("../config/config.js"));
+  beforeEach(() => {
+    clearRuntimeConfigSnapshot();
     clearConfigCache();
     clearRuntimeAuthProfileStoreSnapshots();
-    providerRuntimeMocks.resolveProviderUsageAuthWithPluginMock.mockReset();
-    providerRuntimeMocks.resolveProviderUsageAuthWithPluginMock.mockResolvedValue(null);
   });
 
   afterEach(() => {
+    clearRuntimeConfigSnapshot();
     clearConfigCache();
     clearRuntimeAuthProfileStoreSnapshots();
     vi.restoreAllMocks();

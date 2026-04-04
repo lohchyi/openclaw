@@ -3,25 +3,26 @@ import {
   type OpenClawPluginApi,
   type ProviderAuthMethodNonInteractiveContext,
 } from "openclaw/plugin-sdk/plugin-entry";
-import {
-  VLLM_DEFAULT_API_KEY_ENV_VAR,
-  VLLM_DEFAULT_BASE_URL,
-  VLLM_MODEL_PLACEHOLDER,
-  VLLM_PROVIDER_LABEL,
-  buildVllmProvider,
-} from "./api.js";
 
 const PROVIDER_ID = "vllm";
 
 async function loadProviderSetup() {
-  return await import("openclaw/plugin-sdk/self-hosted-provider-setup");
+  return await import("openclaw/plugin-sdk/provider-setup");
 }
 
 export default definePluginEntry({
   id: "vllm",
   name: "vLLM Provider",
   description: "Bundled vLLM provider plugin",
-  register(api: OpenClawPluginApi) {
+  async register(api: OpenClawPluginApi) {
+    const {
+      buildVllmProvider,
+      VLLM_DEFAULT_API_KEY_ENV_VAR,
+      VLLM_DEFAULT_BASE_URL,
+      VLLM_MODEL_PLACEHOLDER,
+      VLLM_PROVIDER_LABEL,
+    } = await import("./register.runtime.js");
+
     api.registerProvider({
       id: PROVIDER_ID,
       label: "vLLM",
