@@ -16,6 +16,7 @@ import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./defaults.js";
 import {
   FailoverError,
   coerceToFailoverError,
+  collectErrorChainMessages,
   describeFailoverError,
   isFailoverError,
   isTimeoutError,
@@ -772,8 +773,9 @@ export async function runWithModelFallback<T>(params: {
       // compaction/retry logic, not by model fallback.  If one escapes as a
       // throw, rethrow it immediately rather than trying a different model
       // that may have a smaller context window and fail worse.
-      const errMessage = err instanceof Error ? err.message : String(err);
-      if (isLikelyContextOverflowError(errMessage)) {
+      if (
+        collectErrorChainMessages(err).some((segment) => isLikelyContextOverflowError(segment))
+      ) {
         throw err;
       }
       const normalized =

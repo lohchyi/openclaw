@@ -20,6 +20,7 @@ import {
 } from "../auth-profiles.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
 import {
+  collectErrorChainMessages,
   coerceToFailoverError,
   describeFailoverError,
   FailoverError,
@@ -741,7 +742,9 @@ export async function runEmbeddedPiAgent(
           const contextOverflowError = !aborted
             ? (() => {
                 if (promptError) {
-                  const errorText = describeUnknownError(promptError);
+                  const chain = collectErrorChainMessages(promptError);
+                  const errorText =
+                    chain.length > 0 ? chain.join("\n") : describeUnknownError(promptError);
                   if (isLikelyContextOverflowError(errorText)) {
                     return { text: errorText, source: "promptError" as const };
                   }
