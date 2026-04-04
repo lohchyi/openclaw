@@ -13,6 +13,37 @@ const MEMORY_TAG_QUICK_RE = /<\s*\/?\s*relevant[-_]memories\b/i;
 const TOOL_CALL_QUICK_RE = /<\s*\/?\s*(?:tool_call|function_calls?|tool_calls)\b/i;
 const TOOL_CALL_TAG_RE = /<\s*(\/?)\s*(tool_call|function_calls?|tool_calls)\b[^>]*>/gi;
 
+function endsInsideDoubleQuotedString(text: string, start: number, end: number): boolean {
+  let inDoubleQuote = false;
+  let isEscaped = false;
+
+  for (let idx = start; idx < end; idx += 1) {
+    const char = text[idx];
+    if (!inDoubleQuote) {
+      if (char === '"') {
+        inDoubleQuote = true;
+      }
+      continue;
+    }
+
+    if (isEscaped) {
+      isEscaped = false;
+      continue;
+    }
+
+    if (char === "\\") {
+      isEscaped = true;
+      continue;
+    }
+
+    if (char === '"') {
+      inDoubleQuote = false;
+    }
+  }
+
+  return inDoubleQuote;
+}
+
 function stripToolCallXmlTags(text: string): string {
   if (!text || !TOOL_CALL_QUICK_RE.test(text)) {
     return text;
@@ -23,6 +54,7 @@ function stripToolCallXmlTags(text: string): string {
   let result = "";
   let lastIndex = 0;
   let inToolCallBlock = false;
+  let toolCallContentStart = 0;
 
   for (const match of text.matchAll(TOOL_CALL_TAG_RE)) {
     const idx = match.index ?? 0;
@@ -37,8 +69,9 @@ function stripToolCallXmlTags(text: string): string {
       result += text.slice(lastIndex, idx);
       if (!isClose && !isSelfClosing) {
         inToolCallBlock = true;
+        toolCallContentStart = idx + match[0].length;
       }
-    } else if (isClose) {
+    } else if (isClose && !endsInsideDoubleQuotedString(text, toolCallContentStart, idx)) {
       inToolCallBlock = false;
     }
 

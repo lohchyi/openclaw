@@ -122,6 +122,19 @@ describe("stripAssistantInternalScaffolding", () => {
       );
     });
 
+    it("does not close early on </tool_call> text inside JSON strings", () => {
+      expectVisibleText(
+        [
+          "prefix",
+          "<tool_call>",
+          '{"name":"x","arguments":{"html":"<div></tool_call><span>leak</span>"}}',
+          "</tool_call>",
+          "suffix",
+        ].join("\n"),
+        "prefix\n\nsuffix",
+      );
+    });
+
     it("preserves tool-call tags inside fenced code blocks", () => {
       const input = [
         "```xml",
