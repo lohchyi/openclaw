@@ -49,8 +49,9 @@ export const HookMappingSchema = z
         z.literal("isolated"),
         z.literal("main"),
         z.literal("current"),
-        z.string().regex(/^session:/),
+        z.string().regex(/^session:\S+/),
       ])
+      .describe('Session target: "isolated" | "main" | "current" | "session:<id>"')
       .optional(),
     sessionKey: z.string().optional().register(sensitive),
     messageTemplate: z.string().optional(),

@@ -8,6 +8,7 @@ import { requestHeartbeatNow } from "../../infra/heartbeat-wake.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import type { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
+  isSessionKeyAllowedByPrefix,
   normalizeHookDispatchSessionKey,
   type HookAgentDispatchPayload,
   type HooksConfigResolved,
@@ -45,24 +46,52 @@ export function createGatewayHooksRequestHandler(params: {
     const mainSessionKey = resolveMainSessionKeyFromConfig();
     const rawTarget = value.sessionTarget ?? "isolated";
 
-    // "current" has no meaning for hooks (no active conversation context) — treat as "isolated".
+    // "current" has no meaning for hooks (no active conversation context) —
+    // falls back to default session resolution (mapping sessionKey if configured, otherwise fresh UUID).
     const resolvedTarget = rawTarget === "current" ? "isolated" : rawTarget;
     if (rawTarget === "current") {
       logHooks.info(
-        `hook "${value.name}": sessionTarget "current" has no effect in hook context — using "isolated"`,
+        `hook "${value.name}": sessionTarget "current" has no effect in hook context — using default session resolution`,
       );
+    }
+
+    // Defense-in-depth: validate "session:<id>" targets against prefix policy.
+    // Primary enforcement is in server-http.ts, but guard here in case dispatchAgentHook
+    // is reached from a future code path that skips the HTTP-layer checks.
+    // Note: allowRequestSessionKey is intentionally NOT checked here — this function
+    // handles both request-sourced and mapping-sourced dispatches, and mappings are
+    // trusted operator config that should not be gated by request policy.
+    // On policy rejection, downgrade to "isolated" (fresh session) and log a warning.
+    let policyTarget = resolvedTarget;
+    if (resolvedTarget.startsWith("session:")) {
+      const hooksConfig = getHooksConfig();
+      if (hooksConfig) {
+        const extractedId = resolvedTarget.slice("session:".length);
+        // Normalize through agent rebinding so the check covers the final key.
+        const normalizedId = normalizeHookDispatchSessionKey({
+          sessionKey: extractedId,
+          targetAgentId: value.agentId,
+        });
+        const allowedPrefixes = hooksConfig.sessionPolicy.allowedSessionKeyPrefixes;
+        if (allowedPrefixes && !isSessionKeyAllowedByPrefix(normalizedId, allowedPrefixes)) {
+          logHooks.warn(
+            `hook "${value.name}": sessionTarget "${resolvedTarget}" rejected by prefix policy; falling back to isolated`,
+          );
+          policyTarget = "isolated";
+        }
+      }
     }
 
     // Resolve sessionKey based on sessionTarget:
     // "main" → use canonical main session key (runs in main session via cron runner)
-    // "session:<id>" → use the explicit session id (validated against policy in server-http.ts)
+    // "session:<id>" → use the explicit session id
     // "isolated" / default → use mapping sessionKey or generate unique key
     const sessionKey =
-      resolvedTarget === "main"
+      policyTarget === "main"
         ? mainSessionKey
         : normalizeHookDispatchSessionKey({
-            sessionKey: resolvedTarget.startsWith("session:")
-              ? resolvedTarget.slice("session:".length)
+            sessionKey: policyTarget.startsWith("session:")
+              ? policyTarget.slice("session:".length)
               : value.sessionKey,
             targetAgentId: value.agentId,
           });
@@ -83,7 +112,7 @@ export function createGatewayHooksRequestHandler(params: {
       createdAtMs: now,
       updatedAtMs: now,
       schedule: { kind: "at", at: new Date(now).toISOString() },
-      sessionTarget: resolvedTarget,
+      sessionTarget: policyTarget,
       wakeMode: value.wakeMode,
       payload: {
         kind: "agentTurn",

@@ -544,9 +544,12 @@ export function createHooksRequestHandler(
         sendJson(res, 400, { ok: false, error: getHookAgentPolicyError() });
         return true;
       }
+      // Normalize "current" to "isolated" before policy checks — hooks have no active
+      // conversation context, so "current" is equivalent to "isolated".
+      const requestSessionTarget =
+        normalized.value.sessionTarget === "current" ? "isolated" : normalized.value.sessionTarget;
       // sessionTarget values other than "isolated" override the policy-checked sessionKey
       // in dispatchAgentHook. Enforce session policy for all non-isolated targets from requests.
-      const requestSessionTarget = normalized.value.sessionTarget;
       if (requestSessionTarget && requestSessionTarget !== "isolated") {
         if (!hooksConfig.sessionPolicy.allowRequestSessionKey) {
           sendJson(res, 400, {
@@ -554,15 +557,6 @@ export function createHooksRequestHandler(
             error: 'sessionTarget other than "isolated" requires hooks.allowRequestSessionKey=true',
           });
           return true;
-        }
-        // For "session:<id>", also validate the extracted ID against prefix policy.
-        if (requestSessionTarget.startsWith("session:")) {
-          const extractedId = requestSessionTarget.slice("session:".length);
-          const allowedPrefixes = hooksConfig.sessionPolicy.allowedSessionKeyPrefixes;
-          if (allowedPrefixes && !isSessionKeyAllowedByPrefix(extractedId, allowedPrefixes)) {
-            sendJson(res, 400, { ok: false, error: getHookSessionKeyPrefixError(allowedPrefixes) });
-            return true;
-          }
         }
       }
       const sessionKey = resolveHookSessionKey({
@@ -575,6 +569,20 @@ export function createHooksRequestHandler(
         return true;
       }
       const targetAgentId = resolveHookTargetAgentId(hooksConfig, normalized.value.agentId);
+      // For "session:<id>", validate the extracted ID against prefix policy.
+      // Done after agent resolution so the check covers the agent-normalized key.
+      if (requestSessionTarget?.startsWith("session:")) {
+        const extractedId = requestSessionTarget.slice("session:".length);
+        const normalizedTargetKey = normalizeHookDispatchSessionKey({
+          sessionKey: extractedId,
+          targetAgentId,
+        });
+        const allowedPrefixes = hooksConfig.sessionPolicy.allowedSessionKeyPrefixes;
+        if (allowedPrefixes && !isSessionKeyAllowedByPrefix(normalizedTargetKey, allowedPrefixes)) {
+          sendJson(res, 400, { ok: false, error: getHookSessionKeyPrefixError(allowedPrefixes) });
+          return true;
+        }
+      }
       const replayKey = buildHookReplayCacheKey({
         pathKey: "agent",
         token,
@@ -659,19 +667,6 @@ export function createHooksRequestHandler(
             sendJson(res, 400, { ok: false, error: getHookAgentPolicyError() });
             return true;
           }
-          // Validate session:<id> target against allowedSessionKeyPrefixes
-          const mappingSessionTarget = mapped.action.sessionTarget;
-          if (mappingSessionTarget?.startsWith("session:")) {
-            const extractedId = mappingSessionTarget.slice("session:".length);
-            const allowedPrefixes = hooksConfig.sessionPolicy.allowedSessionKeyPrefixes;
-            if (allowedPrefixes && !isSessionKeyAllowedByPrefix(extractedId, allowedPrefixes)) {
-              sendJson(res, 400, {
-                ok: false,
-                error: getHookSessionKeyPrefixError(allowedPrefixes),
-              });
-              return true;
-            }
-          }
           const sessionKey = resolveHookSessionKey({
             hooksConfig,
             source: "mapping",
@@ -686,6 +681,27 @@ export function createHooksRequestHandler(
             sessionKey: sessionKey.value,
             targetAgentId,
           });
+          // Validate session:<id> target against allowedSessionKeyPrefixes.
+          // Normalize through agent rebinding first so the check covers the final key.
+          const mappingSessionTarget = mapped.action.sessionTarget;
+          if (mappingSessionTarget?.startsWith("session:")) {
+            const extractedId = mappingSessionTarget.slice("session:".length);
+            const normalizedTargetKey = normalizeHookDispatchSessionKey({
+              sessionKey: extractedId,
+              targetAgentId,
+            });
+            const allowedPrefixes = hooksConfig.sessionPolicy.allowedSessionKeyPrefixes;
+            if (
+              allowedPrefixes &&
+              !isSessionKeyAllowedByPrefix(normalizedTargetKey, allowedPrefixes)
+            ) {
+              sendJson(res, 400, {
+                ok: false,
+                error: getHookSessionKeyPrefixError(allowedPrefixes),
+              });
+              return true;
+            }
+          }
           const allowedPrefixes = hooksConfig.sessionPolicy.allowedSessionKeyPrefixes;
           if (
             allowedPrefixes &&
