@@ -52,6 +52,7 @@ function resolveConfigMediaLocalRoots(cfg: OpenClawConfig): readonly string[] {
   }
   return configured
     .filter((entry) => typeof entry === "string" && entry.trim().length > 0)
+    .filter((entry) => path.isAbsolute(entry.trim()))
     .map((entry) => path.resolve(entry.trim()));
 }
 

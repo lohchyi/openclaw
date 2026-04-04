@@ -196,16 +196,19 @@ describe("local media roots", () => {
     ]);
   });
 
-  it("skips empty and whitespace-only entries in tools.message.mediaLocalRoots", () => {
+  it("skips empty, whitespace-only, and relative entries in tools.message.mediaLocalRoots", () => {
     const stateDir = path.join("/tmp", "openclaw-empty-roots-state");
     const roots = withStateDir(stateDir, () =>
       getAgentScopedMediaLocalRoots({
-        tools: { message: { mediaLocalRoots: ["", "  ", "/valid/path"] } },
+        tools: { message: { mediaLocalRoots: ["", "  ", "relative/path", "/valid/path"] } },
       }),
     );
     expectNormalizedRootsContain(roots, ["/valid/path"]);
     expect(roots).not.toContain("");
     expect(roots).not.toContain("  ");
+    // Relative paths must be rejected, not silently resolved against CWD.
+    const normalizedRoots = roots.map(normalizeHostPath);
+    expect(normalizedRoots).not.toContain(normalizeHostPath(path.resolve("relative/path")));
   });
 
   it("does not duplicate roots when config overlaps with defaults", () => {
