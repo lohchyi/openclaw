@@ -51,6 +51,7 @@ interface ParsedToolCallTag {
   end: number;
   isClose: boolean;
   isSelfClosing: boolean;
+  tagName: string;
   isTruncated: boolean;
 }
 
@@ -135,6 +136,7 @@ function parseToolCallTagAt(text: string, start: number): ParsedToolCallTag | nu
       end: text.length,
       isClose,
       isSelfClosing: false,
+      tagName,
       isTruncated: true,
     };
   }
@@ -144,6 +146,7 @@ function parseToolCallTagAt(text: string, start: number): ParsedToolCallTag | nu
     end: closeIndex + 1,
     isClose,
     isSelfClosing: !isClose && /\/\s*$/.test(text.slice(cursor, closeIndex)),
+    tagName,
     isTruncated: false,
   };
 }
@@ -158,9 +161,13 @@ function stripToolCallXmlTags(text: string): string {
   let lastIndex = 0;
   let inToolCallBlock = false;
   let toolCallContentStart = 0;
+  const visibleTagBalance = new Map<string, number>();
 
   for (let idx = 0; idx < text.length; idx += 1) {
-    if (text[idx] !== "<" || isInsideCode(idx, codeRegions)) {
+    if (text[idx] !== "<") {
+      continue;
+    }
+    if (!inToolCallBlock && isInsideCode(idx, codeRegions)) {
       continue;
     }
 
@@ -171,6 +178,16 @@ function stripToolCallXmlTags(text: string): string {
 
     if (!inToolCallBlock) {
       result += text.slice(lastIndex, idx);
+      if (tag.isClose) {
+        const balance = visibleTagBalance.get(tag.tagName) ?? 0;
+        if (balance > 0) {
+          result += text.slice(idx, tag.end);
+          visibleTagBalance.set(tag.tagName, balance - 1);
+        }
+        lastIndex = tag.end;
+        idx = Math.max(idx, tag.end - 1);
+        continue;
+      }
       if (tag.isSelfClosing) {
         lastIndex = tag.end;
         idx = Math.max(idx, tag.end - 1);
@@ -189,6 +206,9 @@ function stripToolCallXmlTags(text: string): string {
       } else {
         const preserveEnd = tag.isTruncated ? tag.contentStart : tag.end;
         result += text.slice(idx, preserveEnd);
+        if (!tag.isTruncated) {
+          visibleTagBalance.set(tag.tagName, (visibleTagBalance.get(tag.tagName) ?? 0) + 1);
+        }
         lastIndex = preserveEnd;
         idx = Math.max(idx, preserveEnd - 1);
         continue;

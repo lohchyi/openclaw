@@ -168,6 +168,11 @@ describe("stripAssistantInternalScaffolding", () => {
       expectVisibleText('prefix <function_calls name="x"/> suffix', "prefix  suffix");
     });
 
+    it("strips lone closing tool-call tags", () => {
+      expectVisibleText("prefix </tool_call> suffix", "prefix  suffix");
+      expectVisibleText("prefix </function_calls> suffix", "prefix  suffix");
+    });
+
     it("preserves XML-style explanations after lone <tool_call> tags", () => {
       expectVisibleText("Use <tool_call><arg> literally.", "Use <tool_call><arg> literally.");
     });
@@ -208,6 +213,21 @@ describe("stripAssistantInternalScaffolding", () => {
       expectVisibleText(
         'Use <tool_call to invoke tools.\n<tool_call>{"name":"find"}</tool_call>',
         "Use <tool_call to invoke tools.\n",
+      );
+    });
+
+    it("still closes a tool-call block when malformed payload opens a fenced code region", () => {
+      expectVisibleText(
+        [
+          "prefix",
+          "<tool_call>",
+          '{"name":"read",',
+          "```xml",
+          "<note>hi</note>",
+          "</tool_call>",
+          "suffix",
+        ].join("\n"),
+        "prefix\n\nsuffix",
       );
     });
 
