@@ -152,6 +152,10 @@ describe("stripAssistantInternalScaffolding", () => {
       expectVisibleText('prefix\n<tool_call\n{"name":"find","arguments":{}}', "prefix\n");
     });
 
+    it("preserves lone <tool_call> mentions in normal prose", () => {
+      expectVisibleText("Use <tool_call> to invoke tools.", "Use <tool_call> to invoke tools.");
+    });
+
     it("preserves tool-call tags inside fenced code blocks", () => {
       const input = [
         "```xml",

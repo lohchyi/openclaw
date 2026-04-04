@@ -55,6 +55,16 @@ function isToolCallBoundary(char: string | undefined): boolean {
   return !char || !/[A-Za-z0-9_]/.test(char);
 }
 
+function looksLikeToolCallPayloadStart(text: string, start: number): boolean {
+  let cursor = start;
+  while (cursor < text.length && /\s/.test(text[cursor])) {
+    cursor += 1;
+  }
+
+  const nextChar = text[cursor];
+  return nextChar === "{" || nextChar === "[" || nextChar === "<";
+}
+
 function parseToolCallTagAt(text: string, start: number): ParsedToolCallTag | null {
   if (text[start] !== "<") {
     return null;
@@ -120,13 +130,18 @@ function stripToolCallXmlTags(text: string): string {
 
     if (!inToolCallBlock) {
       result += text.slice(lastIndex, idx);
-      if (!tag.isClose && !tag.isSelfClosing) {
+      if (
+        tag.isTruncated ||
+        (!tag.isClose && !tag.isSelfClosing && looksLikeToolCallPayloadStart(text, tag.end))
+      ) {
         inToolCallBlock = true;
         toolCallContentStart = tag.end;
         if (tag.isTruncated) {
           lastIndex = text.length;
           break;
         }
+      } else {
+        result += text.slice(idx, tag.end);
       }
     } else if (tag.isClose && !endsInsideQuotedString(text, toolCallContentStart, idx)) {
       inToolCallBlock = false;
