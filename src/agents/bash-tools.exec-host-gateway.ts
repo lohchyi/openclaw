@@ -56,6 +56,7 @@ export type ProcessGatewayAllowlistParams = {
   security: ExecSecurity;
   ask: ExecAsk;
   safeBins: Set<string>;
+  denylist?: readonly string[];
   safeBinProfiles: Readonly<Record<string, SafeBinProfile>>;
   strictInlineEval?: boolean;
   trigger?: string;
@@ -106,6 +107,7 @@ export async function processGatewayAllowlist(
     command: params.command,
     allowlist: approvals.allowlist,
     safeBins: params.safeBins,
+    denylist: params.denylist,
     safeBinProfiles: params.safeBinProfiles,
     cwd: params.workdir,
     env: params.env,
@@ -113,6 +115,10 @@ export async function processGatewayAllowlist(
     trustedSafeBinDirs: params.trustedSafeBinDirs,
   });
   const allowlistMatches = allowlistEval.allowlistMatches;
+  if (allowlistEval.denylistDenied) {
+    const matchedPattern = allowlistEval.denylistPattern ?? "<unknown>";
+    throw new Error(`exec denied by denylist pattern: ${matchedPattern}`);
+  }
   const analysisOk = allowlistEval.analysisOk;
   const allowlistSatisfied =
     hostSecurity === "allowlist" && analysisOk ? allowlistEval.allowlistSatisfied : false;
