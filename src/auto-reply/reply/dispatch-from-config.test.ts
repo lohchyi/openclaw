@@ -56,9 +56,65 @@ const internalHookMocks = vi.hoisted(() => ({
 }));
 const acpMocks = vi.hoisted(() => ({
   listAcpSessionEntries: vi.fn(async () => []),
-  readAcpSessionEntry: vi.fn<() => unknown>(() => null),
+  readAcpSessionEntry: vi.fn<(...args: unknown[]) => unknown>(() => null),
   upsertAcpSessionMeta: vi.fn(async () => null),
   requireAcpRuntimeBackend: vi.fn<() => unknown>(),
+}));
+const acpManagerMocks = vi.hoisted(() => ({
+  reset: vi.fn(),
+  manager: {
+    resolveSession: vi.fn((params: { sessionKey: string; cfg: OpenClawConfig }) => {
+      const sessionKey = params.sessionKey?.trim();
+      if (!sessionKey) {
+        return { kind: "none" as const, sessionKey };
+      }
+      const entry = acpMocks.readAcpSessionEntry({ cfg: params.cfg, sessionKey }) as {
+        acp?: Record<string, unknown>;
+      } | null;
+      if (entry?.acp) {
+        return {
+          kind: "ready" as const,
+          sessionKey,
+          meta: entry.acp,
+        };
+      }
+      return { kind: "none" as const, sessionKey };
+    }),
+    runTurn: vi.fn(
+      async (params: {
+        sessionKey: string;
+        text?: string;
+        onEvent: (event: Record<string, unknown>) => Promise<void> | void;
+      }) => {
+        const backend = acpMocks.requireAcpRuntimeBackend();
+        const runtime = (backend as { runtime: ReturnType<typeof createAcpRuntime> }).runtime;
+        const entry = acpMocks.readAcpSessionEntry({
+          cfg: {} as OpenClawConfig,
+          sessionKey: params.sessionKey,
+        }) as { acp?: { agent?: string; mode?: string } } | null;
+        await runtime.ensureSession({
+          sessionKey: params.sessionKey,
+          agent: entry?.acp?.agent?.trim() || "codex",
+          mode: entry?.acp?.mode?.trim() || "persistent",
+        });
+        for await (const event of runtime.runTurn({ text: params.text })) {
+          await params.onEvent(event);
+        }
+      },
+    ),
+    getObservabilitySnapshot: vi.fn(() => ({
+      runtimeCache: { activeSessions: 0, idleTtlMs: 0, evictedTotal: 0 },
+      turns: {
+        active: 0,
+        queueDepth: 0,
+        completed: 0,
+        failed: 0,
+        averageLatencyMs: 0,
+        maxLatencyMs: 0,
+      },
+      errorsByCode: {},
+    })),
+  },
 }));
 const sessionBindingMocks = vi.hoisted(() => ({
   listBySession: vi.fn<(targetSessionKey: string) => SessionBindingRecord[]>(() => []),
@@ -165,6 +221,53 @@ vi.mock("../../logging/diagnostic.js", () => ({
   logMessageProcessed: diagnosticMocks.logMessageProcessed,
   logSessionStateChange: diagnosticMocks.logSessionStateChange,
 }));
+vi.mock("../../config/sessions/delivery-info.js", () => ({
+  parseSessionThreadInfo: (sessionKey: string | undefined) => {
+    const trimmed = sessionKey?.trim();
+    if (!trimmed) {
+      return { baseSessionKey: undefined, threadId: undefined };
+    }
+    const marker = ":thread:";
+    const markerIndex = trimmed.lastIndexOf(marker);
+    if (markerIndex < 0) {
+      return { baseSessionKey: trimmed, threadId: undefined };
+    }
+    const baseSessionKey = trimmed.slice(0, markerIndex).trim() || undefined;
+    const threadId = trimmed.slice(markerIndex + marker.length).trim() || undefined;
+    return { baseSessionKey, threadId };
+  },
+}));
+vi.mock("../../media-understanding/runner.js", () => ({
+  buildProviderRegistry: vi.fn(() => new Map()),
+  createMediaAttachmentCache: vi.fn(() => ({
+    getBuffer: vi.fn(async () => ({ buffer: Buffer.from("") })),
+  })),
+  normalizeMediaAttachments: vi.fn((attachments: unknown) =>
+    Array.isArray(attachments) ? attachments : [],
+  ),
+  resolveMediaAttachmentLocalRoots: vi.fn(() => []),
+  runCapability: vi.fn(async () => ({
+    outputs: [],
+    decision: {
+      providerId: undefined,
+      providerKind: "none",
+      reason: "no_attachments",
+      capability: "image",
+      attachmentIndices: [],
+    },
+  })),
+}));
+vi.mock("../../media-understanding/apply.js", () => ({
+  applyMediaUnderstanding: vi.fn(async ({ ctx }: { ctx: MsgContext }) => ({
+    outputs: [],
+    decisions: [],
+    appliedImage: false,
+    appliedAudio: false,
+    appliedVideo: false,
+    appliedFile: false,
+    ctx,
+  })),
+}));
 vi.mock("./dispatch-from-config.runtime.js", () => ({
   createInternalHookEvent: internalHookMocks.createInternalHookEvent,
   loadSessionStore: sessionStoreMocks.loadSessionStore,
@@ -176,6 +279,41 @@ vi.mock("./dispatch-from-config.runtime.js", () => ({
 vi.mock("../../plugins/hook-runner-global.js", () => ({
   getGlobalHookRunner: () => hookMocks.runner,
   getGlobalPluginRegistry: () => hookMocks.registry,
+}));
+vi.mock("../../hooks/message-hook-mappers.js", () => ({
+  deriveInboundMessageHookContext: vi.fn((ctx: MsgContext, extra?: Record<string, unknown>) => ({
+    channelId: ctx.Surface ?? ctx.Provider ?? "webchat",
+    accountId: ctx.AccountId ?? "default",
+    conversationId: ctx.To ?? ctx.OriginatingTo ?? "channel:CHAN1",
+    senderId: ctx.From ?? "sender",
+    isGroup: ctx.ChatType === "group",
+    timestamp: Date.now(),
+    body: ctx.Body ?? "",
+    bodyForAgent: ctx.BodyForAgent ?? ctx.Body ?? "",
+    ...extra,
+  })),
+  toPluginInboundClaimContext: vi.fn((hookContext: Record<string, unknown>) => ({
+    channelId: hookContext.channelId,
+    accountId: hookContext.accountId,
+    conversationId: hookContext.conversationId,
+    senderId: hookContext.senderId,
+  })),
+  toPluginInboundClaimEvent: vi.fn((hookContext: Record<string, unknown>) => hookContext),
+  toInternalMessageReceivedContext: vi.fn((hookContext: Record<string, unknown>) => hookContext),
+  toPluginMessageContext: vi.fn((hookContext: Record<string, unknown>) => hookContext),
+  toPluginMessageReceivedEvent: vi.fn((hookContext: Record<string, unknown>) => hookContext),
+}));
+vi.mock("../../plugins/conversation-binding.js", () => ({
+  buildPluginBindingDeclinedText: vi.fn(() => "declined"),
+  buildPluginBindingErrorText: vi.fn(() => "error"),
+  buildPluginBindingUnavailableText: vi.fn(() => "unavailable"),
+  hasShownPluginBindingFallbackNotice: vi.fn(() => false),
+  isPluginOwnedSessionBindingRecord: vi.fn(() => false),
+  markPluginBindingFallbackNoticeShown: vi.fn(),
+  toPluginConversationBinding: vi.fn(),
+  __testing: {
+    reset: vi.fn(),
+  },
 }));
 vi.mock("../../acp/runtime/session-meta.js", () => ({
   listAcpSessionEntries: acpMocks.listAcpSessionEntries,
@@ -203,6 +341,12 @@ vi.mock("../../infra/outbound/session-binding-service.js", () => ({
     unbind: vi.fn(async () => []),
   }),
 }));
+vi.mock("../../channels/plugins/index.js", () => ({
+  getChannelPlugin: vi.fn(() => undefined),
+  normalizeChannelId: vi.fn((value: string | null | undefined) =>
+    typeof value === "string" ? value.trim().toLowerCase() || undefined : undefined,
+  ),
+}));
 vi.mock("../../infra/agent-events.js", () => ({
   emitAgentEvent: (params: unknown) => agentEventMocks.emitAgentEvent(params),
 }));
@@ -217,6 +361,26 @@ vi.mock("../../tts/tts.runtime.js", () => ({
 vi.mock("../../tts/tts-config.js", () => ({
   normalizeTtsAutoMode: (value: unknown) => ttsMocks.normalizeTtsAutoMode(value),
   resolveConfiguredTtsMode: (cfg: OpenClawConfig) => ttsMocks.resolveTtsConfig(cfg).mode,
+}));
+vi.mock("./dispatch-acp-delivery.js", () => ({
+  createAcpDispatchDeliveryCoordinator: vi.fn(() => ({
+    startReplyLifecycle: vi.fn(async () => {}),
+    deliver: vi.fn(async () => true),
+    getBlockCount: vi.fn(() => 0),
+    getAccumulatedBlockText: vi.fn(() => ""),
+    settleVisibleText: vi.fn(async () => {}),
+    hasDeliveredFinalReply: vi.fn(() => false),
+    hasDeliveredVisibleText: vi.fn(() => false),
+    hasFailedVisibleTextDelivery: vi.fn(() => false),
+    getRoutedCounts: vi.fn(() => ({ tool: 0, block: 0, final: 0 })),
+    applyRoutedCounts: vi.fn(),
+  })),
+}));
+vi.mock("./acp-projector.js", () => ({
+  createAcpReplyProjector: vi.fn(() => ({
+    onEvent: vi.fn(async () => {}),
+    flush: vi.fn(async () => {}),
+  })),
 }));
 
 const noAbortResult = { handled: false, aborted: false } as const;
@@ -285,6 +449,14 @@ async function dispatchTwiceWithFreshDispatchers(params: Omit<DispatchReplyArgs,
 
 describe("dispatchReplyFromConfig", () => {
   beforeAll(async () => {
+    vi.doMock("../../acp/control-plane/manager.js", () => ({
+      AcpSessionManager: class AcpSessionManager {},
+      getAcpSessionManager: () => acpManagerMocks.manager,
+      __testing: {
+        resetAcpSessionManagerForTests: () => acpManagerMocks.reset(),
+        setAcpSessionManagerForTests: vi.fn(),
+      },
+    }));
     ({ dispatchReplyFromConfig } = await import("./dispatch-from-config.js"));
     ({ resetInboundDedupe } = await import("./inbound-dedupe.js"));
     ({ __testing: acpManagerTesting } = await import("../../acp/control-plane/manager.js"));
@@ -322,6 +494,9 @@ describe("dispatchReplyFromConfig", () => {
       ]),
     );
     acpManagerTesting.resetAcpSessionManagerForTests();
+    acpManagerMocks.manager.resolveSession.mockClear();
+    acpManagerMocks.manager.runTurn.mockClear();
+    acpManagerMocks.manager.getObservabilitySnapshot.mockClear();
     resetInboundDedupe();
     mocks.routeReply.mockReset();
     mocks.routeReply.mockResolvedValue({ ok: true, messageId: "mock" });
