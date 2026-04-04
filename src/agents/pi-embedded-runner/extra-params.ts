@@ -16,7 +16,10 @@ import {
   createSiliconFlowThinkingWrapper,
   shouldApplySiliconFlowThinkingOffCompat,
 } from "./moonshot-stream-wrappers.js";
-import { createOpenAIResponsesContextManagementWrapper } from "./openai-stream-wrappers.js";
+import {
+  createGeminiToolCallThoughtSignatureWrapper,
+  createOpenAIResponsesContextManagementWrapper,
+} from "./openai-stream-wrappers.js";
 import { streamWithPayloadPatch } from "./stream-payload-utils.js";
 
 const defaultProviderRuntimeDeps = {
@@ -342,6 +345,7 @@ function applyPostPluginStreamWrappers(
     );
   }
 
+  ctx.agent.streamFn = createGeminiToolCallThoughtSignatureWrapper(ctx.agent.streamFn);
   const rawParallelToolCalls = resolveAliasedParamValue(
     [ctx.resolvedExtraParams, ctx.override],
     "parallel_tool_calls",
