@@ -10,6 +10,11 @@ const MEMORY_TAG_QUICK_RE = /<\s*\/?\s*relevant[-_]memories\b/i;
  * Matches `<tool_call>...</tool_call>` and `<function_calls>...</function_calls>`
  * blocks including their content, and also lone opening/closing tags.
  * Skips matches inside fenced code blocks.
+ *
+ * Limitation: if the stream is truncated after an opening tag (no closing tag),
+ * the block regex won’t match and the JSON payload between the dangling
+ * opening tag and end-of-string will remain visible. This is a separate edge
+ * case better addressed by stream-level truncation handling.
  */
 const TOOL_CALL_BLOCK_RE =
   /<\s*(tool_call|function_calls?|tool_calls)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi;
