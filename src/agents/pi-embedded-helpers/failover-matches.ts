@@ -114,6 +114,9 @@ const ERROR_PATTERNS = {
     "insufficient balance",
     "insufficient usd or diem balance",
     /requires?\s+more\s+credits/i,
+    // Third-party proxies may use "purchase a subscription" instead of
+    // "payment required" or "insufficient credits" (#45774).
+    /\bpurchase\s+(?:a\s+)?subscription\b/i,
   ],
   authPermanent: HIGH_CONFIDENCE_AUTH_PERMANENT_PATTERNS,
   auth: [...AMBIGUOUS_AUTH_ERROR_PATTERNS, ...COMMON_AUTH_ERROR_PATTERNS],
