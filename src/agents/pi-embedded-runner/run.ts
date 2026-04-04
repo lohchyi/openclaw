@@ -86,6 +86,7 @@ import {
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
 import { resolveEffectiveRuntimeModel, resolveHookModelSelection } from "./run/setup.js";
+import { isSessionParseError } from "./session-parse-error.js";
 import {
   sessionLikelyHasOversizedToolResults,
   truncateOversizedToolResultsInSession,
@@ -1107,16 +1108,13 @@ export async function runEmbeddedPiAgent(
             if (promptFailoverFailure || promptFailoverReason) {
               logPromptFailoverDecision("surface_error");
             }
-            // Handle JSON parse errors (e.g. bad control characters in session
-            // transcript) with a user-friendly message instead of surfacing the
-            // raw SyntaxError text ("Bad control character in string literal at
-            // position N") to the chat surface.
-            if (
-              promptError instanceof SyntaxError ||
-              /bad control character|JSON at position|unexpected token/i.test(
-                describeUnknownError(promptError),
-              )
-            ) {
+            // Handle session transcript parse errors with a user-friendly
+            // message instead of surfacing the raw SyntaxError text ("Bad
+            // control character in string literal at position N") to the chat
+            // surface. Only errors tagged at the SessionManager.open() call
+            // site are matched — a SyntaxError thrown elsewhere during the
+            // prompt (e.g. inside a tool handler) is not suppressed here.
+            if (isSessionParseError(promptError)) {
               log.warn(
                 `[session-parse-error] JSON parse error in session transcript: runId=${params.runId} error=${describeUnknownError(promptError).slice(0, 200)}`,
               );

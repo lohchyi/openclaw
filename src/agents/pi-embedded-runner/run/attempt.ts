@@ -119,6 +119,7 @@ import {
 import { buildEmbeddedSandboxInfo } from "../sandbox-info.js";
 import { prewarmSessionFile, trackSessionManagerAccess } from "../session-manager-cache.js";
 import { prepareSessionManagerForRun } from "../session-manager-init.js";
+import { SessionParseError } from "../session-parse-error.js";
 import { resolveEmbeddedRunSkillEntries } from "../skills-runtime.js";
 import {
   applySystemPromptOverrideToSession,
@@ -752,7 +753,19 @@ export async function runEmbeddedAttempt(
       });
 
       await prewarmSessionFile(params.sessionFile);
-      sessionManager = guardSessionManager(SessionManager.open(params.sessionFile), {
+      let rawSessionManager: ReturnType<typeof SessionManager.open>;
+      try {
+        rawSessionManager = SessionManager.open(params.sessionFile);
+      } catch (err) {
+        if (err instanceof SyntaxError) {
+          throw new SessionParseError(err.message, {
+            sessionFile: params.sessionFile,
+            cause: err,
+          });
+        }
+        throw err;
+      }
+      sessionManager = guardSessionManager(rawSessionManager, {
         agentId: sessionAgentId,
         sessionKey: params.sessionKey,
         inputProvenance: params.inputProvenance,

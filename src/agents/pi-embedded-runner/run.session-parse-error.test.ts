@@ -7,6 +7,7 @@ import {
   overflowBaseRunParams,
   resetRunOverflowCompactionHarnessMocks,
 } from "./run.overflow-compaction.harness.js";
+import { SessionParseError } from "./session-parse-error.js";
 
 let runEmbeddedPiAgent: typeof import("./run.js").runEmbeddedPiAgent;
 
@@ -20,11 +21,12 @@ describe("runEmbeddedPiAgent session parse error handling", () => {
     mockedGlobalHookRunner.hasHooks.mockImplementation(() => false);
   });
 
-  it("returns a friendly error payload for SyntaxError (bad control character)", async () => {
+  it("returns a friendly error payload for SessionParseError (bad control character)", async () => {
     mockedRunEmbeddedAttempt.mockResolvedValueOnce(
       makeAttemptResult({
-        promptError: new SyntaxError(
+        promptError: new SessionParseError(
           "Bad control character in string literal in JSON at position 544",
+          { sessionFile: "/path/to/session.jsonl" },
         ),
       }),
     );
@@ -42,10 +44,12 @@ describe("runEmbeddedPiAgent session parse error handling", () => {
     expect(result.meta.error?.kind).toBe("session_parse_error");
   });
 
-  it("returns a friendly error payload for SyntaxError (unexpected token)", async () => {
+  it("returns a friendly error payload for SessionParseError (unexpected token)", async () => {
     mockedRunEmbeddedAttempt.mockResolvedValueOnce(
       makeAttemptResult({
-        promptError: new SyntaxError("Unexpected token < in JSON at position 0"),
+        promptError: new SessionParseError("Unexpected token < in JSON at position 0", {
+          sessionFile: "/path/to/session.jsonl",
+        }),
       }),
     );
 
@@ -61,25 +65,21 @@ describe("runEmbeddedPiAgent session parse error handling", () => {
     expect(result.meta.error?.kind).toBe("session_parse_error");
   });
 
-  it("does not suppress non-JSON SyntaxErrors (re-throws)", async () => {
-    const nonJsonSyntaxError = new SyntaxError("Unexpected identifier 'foo'");
-    // Generic SyntaxError without JSON position markers — but since it IS a SyntaxError
-    // instance, the handler catches it. Verify friendly payload is still returned.
+  it("does not intercept raw SyntaxErrors not originating from session load (re-throws)", async () => {
+    // A SyntaxError thrown inside a tool handler or model decoder is NOT wrapped as
+    // SessionParseError — it should propagate rather than show the session-corrupt message.
     mockedRunEmbeddedAttempt.mockResolvedValueOnce(
       makeAttemptResult({
-        promptError: nonJsonSyntaxError,
+        promptError: new SyntaxError("Unexpected identifier 'foo'"),
       }),
     );
 
-    const result = await runEmbeddedPiAgent({
-      ...overflowBaseRunParams,
-      runId: "run-session-parse-error-generic-syntax",
-    });
-
-    // SyntaxError instanceof check catches all SyntaxErrors
-    expect(result.payloads).toBeDefined();
-    expect(result.payloads![0]?.isError).toBe(true);
-    expect(result.meta.error?.kind).toBe("session_parse_error");
+    await expect(
+      runEmbeddedPiAgent({
+        ...overflowBaseRunParams,
+        runId: "run-session-parse-error-raw-syntax-rethrows",
+      }),
+    ).rejects.toThrow("Unexpected identifier 'foo'");
   });
 
   it("does not intercept non-syntax errors (propagates unknown errors)", async () => {
