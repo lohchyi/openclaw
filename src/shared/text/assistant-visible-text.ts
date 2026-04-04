@@ -22,15 +22,17 @@ function stripToolCallXmlTags(text: string): string {
   }
   // First pass: strip full blocks (opening + content + closing)
   let codeRegions = findCodeRegions(text);
-  let cleaned = text.replace(TOOL_CALL_BLOCK_RE, (match, _tag, offset) =>
-    isInsideCode(offset, codeRegions) ? match : " ",
-  );
+  let cleaned = text.replace(TOOL_CALL_BLOCK_RE, (match, _tag, offset) => {
+    const endOffset = offset + match.length - 1;
+    return (isInsideCode(offset, codeRegions) || isInsideCode(endOffset, codeRegions)) ? match : " ";
+  });
   // Recompute code regions after block removal — offsets have shifted.
   codeRegions = findCodeRegions(cleaned);
   // Second pass: strip any remaining lone tags
-  cleaned = cleaned.replace(TOOL_CALL_LONE_TAG_RE, (match, _tag, offset) =>
-    isInsideCode(offset, codeRegions) ? match : " ",
-  );
+  cleaned = cleaned.replace(TOOL_CALL_LONE_TAG_RE, (match, _tag, offset) => {
+    const endOffset = offset + match.length - 1;
+    return (isInsideCode(offset, codeRegions) || isInsideCode(endOffset, codeRegions)) ? match : " ";
+  });
   return cleaned;
 }
 
