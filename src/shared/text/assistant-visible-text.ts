@@ -12,6 +12,16 @@ const MEMORY_TAG_QUICK_RE = /<\s*\/?\s*relevant[-_]memories\b/i;
  */
 const TOOL_CALL_QUICK_RE = /<\s*\/?\s*(?:tool_call|function_calls?|tool_calls)\b/i;
 const TOOL_CALL_TAG_NAMES = new Set(["tool_call", "function_call", "function_calls", "tool_calls"]);
+const TOOL_CALL_XML_PAYLOAD_TAG_NAMES = new Set([
+  "argument",
+  "arguments",
+  "call",
+  "function",
+  "invoke",
+  "parameter",
+  "parameters",
+  "tool",
+]);
 
 function endsInsideQuotedString(text: string, start: number, end: number): boolean {
   let quoteChar: "'" | '"' | null = null;
@@ -53,7 +63,78 @@ interface ParsedToolCallTag {
 }
 
 function isToolCallBoundary(char: string | undefined): boolean {
-  return !char || !/[A-Za-z0-9_]/.test(char);
+  return !char || /\s/.test(char) || char === "/" || char === ">";
+}
+
+function parseXmlStartTagAt(
+  text: string,
+  start: number,
+): { hasAttributes: boolean; name: string } | null {
+  if (text[start] !== "<" || text[start + 1] === "/") {
+    return null;
+  }
+
+  let cursor = start + 1;
+  const nameStart = cursor;
+  while (cursor < text.length && /[A-Za-z0-9_:-]/.test(text[cursor])) {
+    cursor += 1;
+  }
+
+  if (cursor === nameStart) {
+    return null;
+  }
+
+  const name = text.slice(nameStart, cursor).toLowerCase();
+  const nextChar = text[cursor];
+  if (!nextChar || (!/\s/.test(nextChar) && nextChar !== "/" && nextChar !== ">")) {
+    return null;
+  }
+
+  const closeIndex = text.indexOf(">", cursor);
+  if (closeIndex === -1) {
+    return null;
+  }
+
+  return {
+    hasAttributes: text.slice(cursor, closeIndex).trim().length > 0,
+    name,
+  };
+}
+
+function findTagCloseIndex(text: string, start: number): number {
+  let quoteChar: "'" | '"' | null = null;
+  let isEscaped = false;
+
+  for (let idx = start; idx < text.length; idx += 1) {
+    const char = text[idx];
+    if (quoteChar !== null) {
+      if (isEscaped) {
+        isEscaped = false;
+        continue;
+      }
+      if (char === "\\") {
+        isEscaped = true;
+        continue;
+      }
+      if (char === quoteChar) {
+        quoteChar = null;
+      }
+      continue;
+    }
+
+    if (char === '"' || char === "'") {
+      quoteChar = char;
+      continue;
+    }
+    if (char === "<") {
+      return -1;
+    }
+    if (char === ">") {
+      return idx;
+    }
+  }
+
+  return -1;
 }
 
 function looksLikeToolCallPayloadStart(text: string, start: number): boolean {
@@ -63,7 +144,15 @@ function looksLikeToolCallPayloadStart(text: string, start: number): boolean {
   }
 
   const nextChar = text[cursor];
-  return nextChar === "{" || nextChar === "[";
+  if (nextChar === "{" || nextChar === "[") {
+    return true;
+  }
+  if (nextChar !== "<") {
+    return false;
+  }
+
+  const xmlTag = parseXmlStartTagAt(text, cursor);
+  return !!xmlTag && (xmlTag.hasAttributes || TOOL_CALL_XML_PAYLOAD_TAG_NAMES.has(xmlTag.name));
 }
 
 function parseToolCallTagAt(text: string, start: number): ParsedToolCallTag | null {
@@ -96,7 +185,7 @@ function parseToolCallTagAt(text: string, start: number): ParsedToolCallTag | nu
   }
   const contentStart = cursor;
 
-  const closeIndex = text.indexOf(">", cursor);
+  const closeIndex = findTagCloseIndex(text, cursor);
   if (closeIndex === -1) {
     return {
       contentStart,

@@ -167,8 +167,26 @@ describe("stripAssistantInternalScaffolding", () => {
       );
     });
 
+    it("strips machine-style XML payload blocks", () => {
+      expectVisibleText(
+        'prefix <function_calls><invoke name="find">secret</invoke></function_calls> suffix',
+        "prefix  suffix",
+      );
+    });
+
+    it("preserves non-tool tag names that share the tool_call prefix", () => {
+      expectVisibleText(
+        'prefix <tool_call-example>{"name":"read"}</tool_call-example> suffix',
+        'prefix <tool_call-example>{"name":"read"}</tool_call-example> suffix',
+      );
+    });
+
     it("preserves truncated <tool_call mentions in prose", () => {
       expectVisibleText("Use <tool_call to invoke tools.", "Use <tool_call to invoke tools.");
+    });
+
+    it("hides truncated <function_calls openings when XML payload already started", () => {
+      expectVisibleText('prefix\n<function_calls\n<invoke name="find">secret</invoke>', "prefix\n");
     });
 
     it("preserves tool-call tags inside fenced code blocks", () => {
