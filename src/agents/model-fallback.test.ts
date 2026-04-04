@@ -264,6 +264,40 @@ describe("runWithModelFallback", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it("rethrows context overflow nested in error cause without trying fallback models", async () => {
+    const cfg = makeCfg();
+    const overflowCause = new Error("context length exceeded");
+    const wrapper = new Error("request failed", { cause: overflowCause });
+    const run = vi.fn().mockRejectedValue(wrapper);
+
+    await expect(
+      runWithModelFallback({
+        cfg,
+        provider: "openai",
+        model: "gpt-4.1-mini",
+        run,
+      }),
+    ).rejects.toBe(wrapper);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("rethrows context overflow only in cause when outer message is empty", async () => {
+    const cfg = makeCfg();
+    const overflowCause = new Error("maximum context length exceeded");
+    const wrapper = new Error("", { cause: overflowCause });
+    const run = vi.fn().mockRejectedValue(wrapper);
+
+    await expect(
+      runWithModelFallback({
+        cfg,
+        provider: "openai",
+        model: "gpt-4.1-mini",
+        run,
+      }),
+    ).rejects.toBe(wrapper);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it("treats LiveSessionModelSwitchError as failover on last candidate (#58466)", async () => {
     const cfg = makeCfg();
     const switchError = new LiveSessionModelSwitchError({
