@@ -5,6 +5,7 @@ import {
   estimateMessagesTokens,
   pruneHistoryForContextShare,
   splitMessagesByTokenShare,
+  stripAnalysisScratchpad,
 } from "./compaction.js";
 import { makeAgentAssistantMessage } from "./test-helpers/agent-message-fixtures.js";
 
@@ -251,8 +252,62 @@ describe("pruneHistoryForContextShare", () => {
     expect(keptToolResults).toHaveLength(0);
 
     // The orphan count should reflect both dropped tool_results
-    // droppedMessages = 1 (assistant) + 2 (orphaned tool_results) = 3
     // droppedMessagesList only has the assistant message
     expect(pruned.droppedMessages).toBe(pruned.droppedMessagesList.length + 2);
+  });
+});
+
+describe("stripAnalysisScratchpad", () => {
+  it("strips analysis tags and keeps the summary content", () => {
+    const input = "<analysis>Internal thinking here.</analysis><summary>Factual summary.</summary>";
+    expect(stripAnalysisScratchpad(input)).toBe("Factual summary.");
+  });
+
+  it("handles multiline content and case-insensitive tags", () => {
+    const input =
+      "<ANALYSIS>\nThinking...\nMore thinking.\n</analysis>\n<Summary>\nClean summary.\n</SUMMARY>";
+    expect(stripAnalysisScratchpad(input)).toBe("Clean summary.");
+  });
+
+  it("falls back to trimmed text if summary tags are missing", () => {
+    const input = "<analysis>Thinking.</analysis> No tags here.";
+    expect(stripAnalysisScratchpad(input)).toBe("No tags here.");
+  });
+
+  it("removes analysis even if summary tag is missing", () => {
+    const input = "Plain text <analysis>Thinking</analysis>";
+    expect(stripAnalysisScratchpad(input)).toBe("Plain text");
+  });
+
+  it("passes through text with no tags", () => {
+    const input = "Just a regular string with no special tags at all.";
+    expect(stripAnalysisScratchpad(input)).toBe(input);
+  });
+
+  it("handles multiple <analysis> blocks", () => {
+    const input =
+      "<analysis>Thought 1</analysis> middle text <analysis>Thought 2</analysis> end text";
+    expect(stripAnalysisScratchpad(input)).toBe("middle text  end text");
+  });
+
+  it("handles empty input or empty after stripping", () => {
+    expect(stripAnalysisScratchpad("")).toBe("");
+    expect(stripAnalysisScratchpad("   ")).toBe("");
+    expect(stripAnalysisScratchpad("<analysis>Only thoughts, no output</analysis>")).toBe("");
+  });
+
+  it("extracts <summary> even if <analysis> tags are absent", () => {
+    const input = "Some intro text <summary>The actual summary</summary> some outro text";
+    expect(stripAnalysisScratchpad(input)).toBe("The actual summary");
+  });
+
+  it("ignores <summary> when it is an HTML <details> element", () => {
+    const input =
+      "Intro.\n<details>\n<summary>Click to expand</summary>\nMore info\n</details>\n<summary>The real summary</summary>";
+    expect(stripAnalysisScratchpad(input)).toBe("The real summary");
+
+    const input2 = "Check this <details><summary>Details</summary> info</details> tag.";
+    // If no top-level summary is found, it falls back to keeping everything (minus analysis tags).
+    expect(stripAnalysisScratchpad(input2)).toBe(input2);
   });
 });

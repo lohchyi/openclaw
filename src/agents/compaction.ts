@@ -260,7 +260,7 @@ async function summarizeChunks(params: {
     params.summarizationInstructions,
   );
   for (const chunk of chunks) {
-    summary = await retryAsync(
+    const rawSummary: string = await retryAsync(
       () =>
         generateSummary(
           chunk,
@@ -281,6 +281,10 @@ async function summarizeChunks(params: {
         shouldRetry: (err) => !(err instanceof Error && err.name === "AbortError"),
       },
     );
+    const stripped = stripAnalysisScratchpad(rawSummary);
+    if (stripped) {
+      summary = stripped;
+    }
   }
 
   return summary ?? DEFAULT_SUMMARY_FALLBACK;
@@ -317,6 +321,35 @@ function generateSummary(
     customInstructions,
     previousSummary,
   );
+}
+
+export function stripAnalysisScratchpad(text: string): string {
+  if (!text) {
+    return "";
+  }
+
+  // Removes <analysis>...</analysis> blocks (case-insensitive, handles newlines)
+  let stripped = text.replace(/<analysis>[\s\S]*?<\/analysis>/gi, "").trim();
+
+  // Extracts content from <summary>...</summary> if it exists, otherwise keeps the rest
+  const summaryRegex = /<summary>([\s\S]*?)<\/summary>/gi;
+  let match;
+  let extracted: string | null = null;
+
+  while ((match = summaryRegex.exec(stripped)) !== null) {
+    const before = stripped.substring(0, match.index);
+    // Ignore <summary> if it's immediately preceded by a <details> tag
+    if (!/<details[^>]*>\s*$/i.test(before)) {
+      extracted = match[1];
+      break; // Take the first valid top-level <summary>
+    }
+  }
+
+  if (extracted !== null) {
+    stripped = extracted.trim();
+  }
+
+  return stripped;
 }
 
 /**
