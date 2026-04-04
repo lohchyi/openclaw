@@ -21,7 +21,6 @@ import {
   toPluginMessageReceivedEvent,
 } from "../../hooks/message-hook-mappers.js";
 import { isDiagnosticsEnabled } from "../../infra/diagnostic-events.js";
-import { getSessionBindingService } from "../../infra/outbound/session-binding-service.js";
 import {
   logMessageProcessed,
   logMessageQueued,
@@ -149,7 +148,7 @@ const resolveAcpDispatchSessionKey = (
       : {}),
   });
   const boundSessionKey = boundRecord?.targetSessionKey?.trim();
-  if (boundSessionKey) {
+  if (boundRecord && boundSessionKey) {
     touchConversationBindingRecord(boundRecord.bindingId);
     return boundSessionKey;
   }
