@@ -16,6 +16,10 @@ export function isOpenRouterAnthropicModelRef(provider: string, modelId: string)
   return provider.trim().toLowerCase() === "openrouter" && isAnthropicModelRef(modelId);
 }
 
+export function isDeepInfraAnthropicModelRef(provider: string, modelId: string): boolean {
+  return provider.trim().toLowerCase() === "deepinfra" && isAnthropicModelRef(modelId);
+}
+
 export function isAnthropicFamilyCacheTtlEligible(params: {
   provider: string;
   modelApi?: string;
