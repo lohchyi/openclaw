@@ -87,6 +87,7 @@ import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
 import { handleRetryLimitExhaustion } from "./run/retry-limit.js";
 import { resolveEffectiveRuntimeModel, resolveHookModelSelection } from "./run/setup.js";
+import { isSessionParseError } from "./session-parse-error.js";
 import {
   sessionLikelyHasOversizedToolResults,
   truncateOversizedToolResultsInSession,
@@ -1131,6 +1132,44 @@ export async function runEmbeddedPiAgent(
             }
             if (promptFailoverDecision.action === "surface_error") {
               logPromptFailoverDecision("surface_error");
+            }
+            // Handle session transcript parse errors with a user-friendly
+            // message instead of surfacing the raw SyntaxError text ("Bad
+            // control character in string literal at position N") to the chat
+            // surface. Only errors tagged at the SessionManager.open() call
+            // site are matched — a SyntaxError thrown elsewhere during the
+            // prompt (e.g. inside a tool handler) is not suppressed here.
+            if (isSessionParseError(promptError)) {
+              log.warn(
+                `[session-parse-error] JSON parse error in session transcript: runId=${params.runId} error=${describeUnknownError(promptError).slice(0, 200)}`,
+              );
+              return {
+                payloads: [
+                  {
+                    text:
+                      "Session transcript could not be read (malformed content). " +
+                      "Use /new to start a fresh session.",
+                    isError: true,
+                  },
+                ],
+                meta: {
+                  durationMs: Date.now() - started,
+                  agentMeta: buildErrorAgentMeta({
+                    sessionId: sessionIdUsed,
+                    provider,
+                    model: model.id,
+                    usageAccumulator,
+                    lastRunPromptUsage,
+                    lastAssistant,
+                    lastTurnTotal,
+                  }),
+                  systemPromptReport: attempt.systemPromptReport,
+                  error: {
+                    kind: "session_parse_error",
+                    message: describeUnknownError(promptError),
+                  },
+                },
+              };
             }
             throw promptError;
           }
