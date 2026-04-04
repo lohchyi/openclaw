@@ -1,5 +1,19 @@
 import * as providerAuthRuntime from "openclaw/plugin-sdk/provider-auth-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+const { postJsonRequestSpy } = vi.hoisted(() => ({
+  postJsonRequestSpy: vi.fn(),
+}));
+
+vi.mock("openclaw/plugin-sdk/provider-http", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/provider-http")>();
+  postJsonRequestSpy.mockImplementation(actual.postJsonRequest);
+  return {
+    ...actual,
+    postJsonRequest: postJsonRequestSpy,
+  };
+});
+
 import { buildGoogleImageGenerationProvider } from "./image-generation-provider.js";
 import { __testing as geminiWebSearchTesting } from "./src/gemini-web-search-provider.js";
 
@@ -44,6 +58,8 @@ function installGoogleFetchMock(params?: {
 
 describe("Google image-generation provider", () => {
   afterEach(() => {
+    postJsonRequestSpy.mockClear();
+    // Keep the real passthrough implementation installed by the module mock.
     vi.restoreAllMocks();
   });
 
@@ -281,6 +297,27 @@ describe("Google image-generation provider", () => {
     expect(fetchMock).toHaveBeenCalledWith(
       "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro-image-preview:generateContent",
       expect.any(Object),
+    );
+  });
+
+  it("disables DNS pinning for Google image generation requests", async () => {
+    mockGoogleApiKeyAuth();
+    installGoogleFetchMock();
+
+    const provider = buildGoogleImageGenerationProvider();
+    await provider.generateImage({
+      provider: "google",
+      model: "gemini-3.1-flash-image-preview",
+      prompt: "proxy-safe image",
+      cfg: {},
+    });
+
+    expect(postJsonRequestSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pinDns: false,
+        url:
+          "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image-preview:generateContent",
+      }),
     );
   });
 
